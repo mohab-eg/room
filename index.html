@@ -200,8 +200,9 @@
 
   var scene = null, screenEl = null, dayEl = null, nightEl = null;
   var AR = 1.7770, minVis = 0.46;
-  var zoomed = false, px = 0, py = 0;
+  var zoomed = false;
   var scaleK = 1;
+  var PX = {x:0, y:0, tx:0, ty:0, on:false};   // camera parallax state
 
   // ---- chair state: weight, inertia, no rubber-band ----
   var CH = {box:null, base:null, sh:null, grab:null,
@@ -258,6 +259,7 @@
       CH.drag = true; CH.pid = e.pointerId;
       CH.sx = e.clientX; CH.stx = CH.tx;
       CH.box.classList.add('dragging');
+      schedule();
       try{ g.setPointerCapture(e.pointerId); }catch(err){}
       e.preventDefault(); e.stopPropagation();
     });
@@ -266,10 +268,12 @@
       var dx = (e.clientX - CH.sx) / (scaleK || 1);
       CH.tx = Math.max(CH.min, Math.min(CH.max, CH.stx + dx));
       simDot(e.clientX, e.clientY);
+      schedule();
       e.preventDefault();
     });
     function end(e){
       if(!CH.drag || (e && e.pointerId !== CH.pid)) return;
+      schedule();
       CH.drag = false; CH.pid = null;
       CH.box.classList.remove('dragging');
       if(e) e.preventDefault();
@@ -318,13 +322,41 @@
     }
   }
 
-  var lastT = 0;
+  // one frame loop, on demand: it only runs while the chair or the camera is actually moving,
+  // so nothing rewrites a transform (and nothing re-rasterises a layer) while the page is still
+  var lastT = 0, rafId = 0;
+  function chairBusy(){
+    return CH.drag || Math.abs(CH.v) > 0.02 || Math.abs(CH.tx - CH.x) > 0.02 ||
+           Math.abs(CH.rot) > 0.02 || Math.abs(CH.rv) > 0.02;
+  }
+  function parallaxBusy(){
+    return PX.on && (Math.abs(PX.tx - PX.x) > 0.04 || Math.abs(PX.ty - PX.y) > 0.04);
+  }
+  function schedule(){
+    if(!rafId && !window.__frozen) rafId = requestAnimationFrame(loop);
+  }
   function loop(t){
-    if(window.__frozen) return;
+    rafId = 0;
     var dt = lastT ? Math.min(0.05, (t - lastT)/1000) : 0.016;
     lastT = t;
-    chairStep(dt);
-    requestAnimationFrame(loop);
+    var busy = false;
+
+    if(chairBusy()){ chairStep(dt); busy = true; }
+
+    if(PX.on){
+      if(parallaxBusy()){
+        var f = Math.min(1, dt*16);
+        PX.x += (PX.tx - PX.x) * f;
+        PX.y += (PX.ty - PX.y) * f;
+        busy = true;
+      } else {
+        PX.x = PX.tx; PX.y = PX.ty;
+        PX.on = false;
+        scene.classList.remove('instant');      // hand the transform back to the CSS transition
+      }
+      if(!zoomed) scene.style.transform = 'translate3d('+PX.x.toFixed(2)+'px,'+PX.y.toFixed(2)+'px,0) scale(1)';
+    }
+    if(busy) schedule();
   }
 
   // the size of the area the room has to cover: iOS Safari can keep the layout
@@ -406,7 +438,9 @@
 
   function zoomIn(){
     if(zoomed || moving) return;
-    zoomed = true; px = py = 0;
+    zoomed = true;
+    PX.on = false; PX.x = PX.y = PX.tx = PX.ty = 0;
+    scene.classList.remove('instant');
     setMoving();
     vig.classList.add('on');
     applyZoom();
@@ -418,6 +452,8 @@
     if(!zoomed || moving) return;
     zoomed = false;
     scaleK = 1;
+    PX.on = false; PX.x = PX.y = PX.tx = PX.ty = 0;
+    scene.classList.remove('instant');
     setMoving();
     vig.classList.remove('on');
     clearTimeout(backTimer);
@@ -442,13 +478,16 @@
     if(e.key === 'Escape') zoomOut();
   });
 
+  // mouse parallax: the pointer only sets a target; the frame loop eases the scene to it.
+  // writing the transform straight from pointermove fought the 700ms CSS transition on .scene
+  // (every move restarted it), which is what made the room tremble under the cursor.
   window.addEventListener('pointermove', function(e){
     if(zoomed || reduce || CH.drag || e.pointerType === 'touch') return;
     var vw = window.innerWidth, vh = window.innerHeight;
-    px = ((e.clientX/vw) - .5) * -14;
-    py = ((e.clientY/vh) - .5) * -9;
-    scene.classList.remove('zooming');
-    scene.style.transform = 'translate3d('+px+'px,'+py+'px,0) scale(1)';
+    PX.tx = ((e.clientX/vw) - .5) * -14;
+    PX.ty = ((e.clientY/vh) - .5) * -9;
+    if(!PX.on){ PX.on = true; scene.classList.add('instant'); }
+    schedule();
   }, {passive:true});
 
   // day or night by Cairo time
@@ -476,7 +515,7 @@
     window.visualViewport.addEventListener('resize', refit);
     window.visualViewport.addEventListener('scroll', refit);
   }
-  document.addEventListener('visibilitychange', function(){ if(!document.hidden) refit(); });
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden){ refit(); schedule(); } });
   window.addEventListener('touchstart', function(){ setTimeout(refit, 220); }, {passive:true});
   [0,120,350,800,1600,3000,6000].forEach(function(ms){ setTimeout(refit, ms); });
 
@@ -502,7 +541,7 @@
   }
   watch();
   setTimeout(reveal, 2500);
-  requestAnimationFrame(loop);
+  schedule();
 
   // ---- deterministic motion preview: ?sim=<ms> replays a scripted drag ----
   if(SIM){
@@ -538,6 +577,11 @@
     }
     // freeze the loop so the frame is stable for the screenshot
     window.__frozen = true;
+    if(Q.has('mx')){
+      window.__frozen = false; rafId = 0;
+      window.dispatchEvent(new PointerEvent('pointermove',{clientX:window.innerWidth*parseFloat(Q.get('mx')),clientY:window.innerHeight*parseFloat(Q.get('my')||'0.5'),pointerType:'mouse',bubbles:true}));
+      setTimeout(function(){ document.title='T['+scene.style.transform+']C['+scene.className+']'; }, 1200);
+    }
   }
 })();
 </script>
