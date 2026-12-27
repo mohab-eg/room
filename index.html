@@ -49,7 +49,8 @@
   .screen.on{opacity:1}
   .screen::after{content:'';position:absolute;inset:0;pointer-events:none;
     box-shadow:inset 0 0 9px 5px rgba(0,0,0,.8)}
-  .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;object-position:center center}
+  .screen svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .screen image{pointer-events:none}
 
   /* the chair back sits in front of the screen, then falls away as the camera moves in */
   .scene img.chair{
@@ -71,9 +72,7 @@
   #sw .screen{
     left:40.521%;top:31.721%;width:17.105%;height:15.516%;
   }
-  #sw .screen.night{
-    left:40.820%;top:31.509%;width:16.985%;height:15.356%;
-  }
+
   #sw .chair{left:44.258%;top:43.039%;width:11.364%;height:7.970%}
   #sw .hit{left:39.5%;top:30.5%;width:19.5%;height:18%}
 
@@ -81,9 +80,7 @@
   #st .screen{
     left:34.697%;top:41.896%;width:28.480%;height:6.968%;
   }
-  #st .screen.night{
-    left:34.804%;top:41.732%;width:28.480%;height:6.968%;
-  }
+
   #st .hit{left:33%;top:40.3%;width:33%;height:11%}
 
   #back{
@@ -125,8 +122,8 @@
   <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46">
     <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
-    <div class="screen day"><img data-src="wall.jpg" alt="" draggable="false"></div>
-    <div class="screen night"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen day"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><defs><clipPath id="cw-day"><path d="M0,2.4 Q50,-2.4 100,2.4 L100,97.6 Q50,102.4 0,97.6 Z"/></clipPath></defs><image data-src="wall.jpg" x="0" y="0" width="100" height="100" preserveAspectRatio="none" clip-path="url(#cw-day)"/></svg></div>
+    <div class="screen night"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><defs><clipPath id="cw-night"><path d="M0,2.4 Q50,-2.4 100,2.4 L100,97.6 Q50,102.4 0,97.6 Z"/></clipPath></defs><image data-src="wall.jpg" x="0" y="0" width="100" height="100" preserveAspectRatio="none" clip-path="url(#cw-night)"/></svg></div>
     <img class="chair" data-src="chair.png" alt="" draggable="false">
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
@@ -134,8 +131,8 @@
   <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70">
     <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
-    <div class="screen day"><img data-src="wall-p.jpg" alt="" draggable="false"></div>
-    <div class="screen night"><img data-src="wall-p.jpg" alt="" draggable="false"></div>
+    <div class="screen day"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><defs><clipPath id="ct-day"><path d="M0,3.4 Q50,-3.4 100,3.4 L100,96.6 Q50,103.4 0,96.6 Z"/></clipPath></defs><image data-src="wall-p.jpg" x="0" y="0" width="100" height="100" preserveAspectRatio="none" clip-path="url(#ct-day)"/></svg></div>
+    <div class="screen night"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><defs><clipPath id="ct-night"><path d="M0,3.4 Q50,-3.4 100,3.4 L100,96.6 Q50,103.4 0,96.6 Z"/></clipPath></defs><image data-src="wall-p.jpg" x="0" y="0" width="100" height="100" preserveAspectRatio="none" clip-path="url(#ct-night)"/></svg></div>
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
 </div>
@@ -163,6 +160,9 @@
   function load(sc){
     [].forEach.call(sc.querySelectorAll('img[data-src]'), function(im){
       if(!im.getAttribute('src')) im.setAttribute('src', im.getAttribute('data-src'));
+    });
+    [].forEach.call(sc.querySelectorAll('image[data-src]'), function(im){
+      if(!im.getAttribute('href')) im.setAttribute('href', im.getAttribute('data-src'));
     });
   }
 
