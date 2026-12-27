@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,12 +17,13 @@
     --ease:cubic-bezier(.42,.02,.22,1);
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%;background:var(--ink);overflow:hidden}
+  html,body{height:100%;background:var(--ink);overflow:hidden;
+    touch-action:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   body{
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     -webkit-user-select:none;user-select:none;overscroll-behavior:none;
   }
-  #stage{position:fixed;inset:0;overflow:hidden;background:var(--ink)}
+  #stage{position:fixed;inset:0;overflow:hidden;background:var(--ink);touch-action:none}
 
   .scene{
     position:absolute;top:0;left:0;
@@ -310,6 +311,13 @@
     document.body.classList.toggle('nightmode', !isDay);
   }
 
+  // the page is a fixed scene: a pinch must never zoom the page itself
+  ['gesturestart','gesturechange','gestureend'].forEach(function(name){
+    document.addEventListener(name, function(e){ e.preventDefault(); }, {passive:false});
+  });
+  document.addEventListener('touchmove', function(e){
+    if(e.touches && e.touches.length > 1) e.preventDefault();
+  }, {passive:false});
   function refit(){ pick(); fit(); }
   window.addEventListener('resize', refit);
   window.addEventListener('orientationchange', function(){ setTimeout(refit, 150); setTimeout(refit, 600); });
