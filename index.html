@@ -16,63 +16,76 @@
   html,body{height:100%;background:var(--ink);overflow:hidden}
   body{
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-    -webkit-user-select:none;user-select:none;
-    overscroll-behavior:none;
+    -webkit-user-select:none;user-select:none;overscroll-behavior:none;
   }
+  #stage{position:fixed;inset:0;overflow:hidden;background:var(--ink)}
 
-  #stage{
-    position:fixed;inset:0;overflow:hidden;background:var(--ink);
-    cursor:default;
-  }
-
-  #scene{
+  .scene{
     position:absolute;top:0;left:0;
     transform-origin:0 0;
     will-change:transform;
     transition:transform 700ms cubic-bezier(.33,.1,.25,1);
   }
-  #scene.zooming{transition:transform var(--zoom-ms) var(--ease)}
-  #scene.instant{transition:none}
+  .scene.zooming{transition:transform var(--zoom-ms) var(--ease)}
+  .scene.instant{transition:none}
+  .scene.off{display:none}
 
-  #scene img{display:block;position:absolute;top:0;left:0;width:100%;height:100%}
-  #scene img.layer{object-fit:cover}
+  .scene img{display:block;position:absolute;top:0;left:0;width:100%;height:100%}
+  .scene img.layer{object-fit:cover}
 
-  /* day / night crossfade */
-  #night{opacity:0;transition:opacity 2.6s ease}
-  #night.on{opacity:1}
+  .scene img.night{opacity:0;transition:opacity 2.6s ease}
+  .scene img.night.on{opacity:1}
 
   /* the monitor panel: his desktop, clipped to the screen in the photo */
-  #screen{
-    position:absolute;
-    left:36.663%;top:32.519%;width:25.0%;height:16.153%;
-    overflow:hidden;
-    clip-path:polygon(1.20% 7.89%, 98.33% 3.95%, 99.04% 95.39%, 0.96% 97.37%);
+  .screen{
+    position:absolute;overflow:hidden;
     opacity:0;transition:opacity .9s ease .35s;
   }
-  #screen.on{opacity:1}
-  #screen img{
-    position:absolute;inset:0;width:100%;height:100%;
-    object-fit:cover;object-position:center center;
-  }
+  .screen.on{opacity:1}
+  .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
 
-  /* the chair back, so it stays in front of the screen, then falls away as the camera moves in */
-  #scene #chair{
-    position:absolute;
-    left:44.258%;top:43.039%;width:11.364%;height:7.970%;
+  /* the chair back sits in front of the screen, then falls away as the camera moves in */
+  .scene img.chair{
     pointer-events:none;
     transition:transform var(--zoom-ms) var(--ease), opacity 1400ms ease;
     will-change:transform,opacity;
   }
-  #scene #chair.gone{opacity:0;transform:translateY(34%) scale(1.06)}
+  .scene img.chair.gone{opacity:0;transform:translateY(34%) scale(1.06)}
 
   /* tap target over the monitor */
-  #hit{
-    position:absolute;
-    left:34.5%;top:29.5%;width:29.5%;height:22%;
-    background:none;border:0;padding:0;cursor:pointer;
-    border-radius:6px;
+  .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer;border-radius:6px}
+  .hit:focus-visible{outline:2px solid rgba(158,196,190,.55);outline-offset:4px}
+
+  /* wide (landscape) room */
+  #sw .screen{
+    left:36.663%;top:32.519%;width:25.0%;height:16.153%;
+    clip-path:polygon(1.20% 7.89%, 98.33% 3.95%, 99.04% 95.39%, 0.96% 97.37%);
   }
-  #hit:focus-visible{outline:2px solid rgba(158,196,190,.55);outline-offset:4px}
+  #sw .chair{left:44.258%;top:43.039%;width:11.364%;height:7.970%}
+  #sw .hit{left:34.5%;top:29.5%;width:29.5%;height:22%}
+
+  /* tall (portrait) room */
+  #st .screen{
+    left:26.78%;top:41.69%;width:43.78%;height:8.13%;
+    clip-path:polygon(0.97% 3.68%, 99.0% 1.47%, 99.3% 95.6%, 0.73% 97.1%);
+  }
+  #st .hit{left:24%;top:39%;width:49%;height:13%}
+
+  #back{
+    position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));
+    transform:translateX(-50%) translateY(10px);
+    width:48px;height:48px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,14,16,.42);
+    -webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+    color:rgba(255,255,255,.82);
+    display:grid;place-items:center;cursor:pointer;
+    opacity:0;pointer-events:none;z-index:4;
+    transition:opacity 600ms ease, transform 600ms ease, background 200ms ease;
+  }
+  #back.on{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0)}
+  #back:active{background:rgba(12,14,16,.66)}
+  #back svg{display:block}
 
   #vig{
     position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;
@@ -83,56 +96,88 @@
   }
   #vig.on{opacity:1}
 
-  /* veil so the first paint is black, then the room fades in */
-  #veil{
-    position:fixed;inset:0;background:var(--ink);pointer-events:none;
-    transition:opacity 1.6s ease;z-index:5;
-  }
+  #veil{position:fixed;inset:0;background:var(--ink);pointer-events:none;transition:opacity 1.6s ease;z-index:5}
   #veil.off{opacity:0}
 
   @media (prefers-reduced-motion:reduce){
     :root{--zoom-ms:600ms}
-    #night{transition:none}
-    #chair{transition:none}
+    .scene img.night,.scene img.chair,.screen,#veil{transition:none}
   }
 </style>
 </head>
 <body>
 <div id="stage">
-  <div id="scene">
-    <img id="day" class="layer" src="room-day.jpg" alt="" draggable="false">
-    <img id="night" class="layer" src="room-night.jpg" alt="" draggable="false">
-    <div id="screen"><img id="wall" src="wall.jpg" alt="" draggable="false"></div>
-    <img id="chair" src="chair.png" alt="" draggable="false">
-    <button id="hit" aria-label="Look at the screen"></button>
+  <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46">
+    <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
+    <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
+    <div class="screen"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <img class="chair" data-src="chair.png" alt="" draggable="false">
+    <button class="hit" aria-label="Look at the screen"></button>
+  </div>
+
+  <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.55">
+    <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
+    <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
+    <div class="screen"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <button class="hit" aria-label="Look at the screen"></button>
   </div>
 </div>
+<button id="back" aria-label="Back to the room">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+</button>
 <div id="vig"></div>
 <div id="veil"></div>
 
 <script>
 (function(){
-  var scene = document.getElementById('scene');
-  var dayEl = document.getElementById('day');
-  var nightEl = document.getElementById('night');
-  var screenEl = document.getElementById('screen');
-  var chairEl = document.getElementById('chair');
-  var hit = document.getElementById('hit');
-  var veil = document.getElementById('veil');
+  var stage = document.getElementById('stage');
   var vig = document.getElementById('vig');
-
-  var AR = 1672/941;          // the room image's aspect
-  var zoomed = false;
-  var baseW = 0, baseH = 0;   // scene size at rest (cover fit)
-  var px = 0, py = 0;         // pointer parallax
+  var back = document.getElementById('back');
+  var backTimer = null;
+  var veil = document.getElementById('veil');
+  var wide = document.getElementById('sw');
+  var tall = document.getElementById('st');
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  var scene = null, screenEl = null, chairEl = null, dayEl = null, nightEl = null;
+  var AR = 1.7770, minVis = 0.46;
+  var zoomed = false, px = 0, py = 0;
+
+  function load(sc){
+    [].forEach.call(sc.querySelectorAll('img[data-src]'), function(im){
+      if(!im.getAttribute('src')) im.setAttribute('src', im.getAttribute('data-src'));
+    });
+  }
+
+  function pick(){
+    var wantTall = window.innerHeight > window.innerWidth * 1.05;
+    var next = wantTall ? tall : wide;
+    if(next === scene) return;
+    wide.classList.toggle('off', next !== wide);
+    tall.classList.toggle('off', next !== tall);
+    scene = next;
+    screenEl = scene.querySelector('.screen');
+    chairEl = scene.querySelector('.chair');
+    var imgs = scene.querySelectorAll('img.layer');
+    dayEl = imgs[0]; nightEl = imgs[1];
+    AR = parseFloat(scene.getAttribute('data-ar'));
+    minVis = parseFloat(scene.getAttribute('data-minvis'));
+    zoomed = false;
+    scene.classList.remove('zooming');
+    scene.style.transform = 'translate3d(0,0,0) scale(1)';
+    if(chairEl) chairEl.classList.remove('gone');
+    vig.classList.remove('on');
+    clearTimeout(backTimer);
+    back.classList.remove('on');
+    load(scene);
+    fit();
+  }
+
   function fit(){
+    if(!scene) return;
     var vw = window.innerWidth, vh = window.innerHeight;
-    var w = Math.max(vw, vh*AR);
-    var h = w/AR;
+    var w = Math.max(vw, vh*AR), h = w/AR;
     if(h < vh){ h = vh; w = h*AR; }
-    baseW = w; baseH = h;
     scene.style.width = w+'px';
     scene.style.height = h+'px';
     scene.style.left = ((vw-w)/2)+'px';
@@ -153,8 +198,8 @@
     var cy = (r.top  + r.height/2) - scene.offsetTop;
     scene.style.transform = keep;
     if(!had) scene.classList.remove('instant');
-    var kH = (0.58*vh)/sh;              // screen takes about 58% of the height
-    var kCap = vw/(0.46*sw);            // never crop past the wallpaper's centre
+    var kH = (0.58*vh)/sh;
+    var kCap = vw/(minVis*sw);
     var k = Math.max(Math.min(kH, kCap), 1.5);
     return {k:k, tx: vw/2 - scene.offsetLeft - k*cx, ty: vh/2 - scene.offsetTop - k*cy};
   }
@@ -167,32 +212,41 @@
 
   function zoomIn(){
     if(zoomed) return;
-    zoomed = true;
-    px = py = 0;
-    chairEl.classList.add('gone');
+    zoomed = true; px = py = 0;
+    if(chairEl) chairEl.classList.add('gone');
     vig.classList.add('on');
     applyZoom();
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function(){ back.classList.add('on'); }, reduce ? 400 : 2600);
   }
 
   function zoomOut(){
     if(!zoomed) return;
     zoomed = false;
-    chairEl.classList.remove('gone');
+    if(chairEl) chairEl.classList.remove('gone');
     vig.classList.remove('on');
+    clearTimeout(backTimer);
+    back.classList.remove('on');
     scene.classList.add('zooming');
     scene.style.transform = 'translate3d(0,0,0) scale(1)';
   }
 
-  hit.addEventListener('click', function(e){
+  stage.addEventListener('click', function(e){
+    if(!e.target.closest('.hit')) return;
     e.preventDefault();
     zoomed ? zoomOut() : zoomIn();
+  });
+
+  back.addEventListener('click', function(e){
+    e.preventDefault();
+    e.stopPropagation();
+    zoomOut();
   });
 
   document.addEventListener('keydown', function(e){
     if(e.key === 'Escape') zoomOut();
   });
 
-  // gentle pointer parallax on desktop, before any zoom
   window.addEventListener('pointermove', function(e){
     if(zoomed || reduce || e.pointerType === 'touch') return;
     var vw = window.innerWidth, vh = window.innerHeight;
@@ -209,33 +263,40 @@
       return parseInt(s,10) % 24;
     }catch(e){
       var d = new Date();
-      return d.getHours() - (d.getTimezoneOffset()/60) + 2; // rough fallback
+      return (d.getHours() - (d.getTimezoneOffset()/60) + 2 + 24) % 24;
     }
   }
   function setTimeOfDay(){
     var h = cairoHour();
     var isDay = (h >= 6 && h < 18);
-    nightEl.classList.toggle('on', !isDay);
+    [].forEach.call(document.querySelectorAll('img.night'), function(n){
+      n.classList.toggle('on', !isDay);
+    });
   }
 
-  window.addEventListener('resize', fit);
-  window.addEventListener('orientationchange', function(){ setTimeout(fit, 120); });
+  window.addEventListener('resize', function(){ pick(); fit(); });
+  window.addEventListener('orientationchange', function(){ setTimeout(function(){ pick(); fit(); }, 150); });
 
-  fit();
+  pick();
   setTimeOfDay();
   setInterval(setTimeOfDay, 60000);
 
   function reveal(){
-    screenEl.classList.add('on');
+    if(screenEl) screenEl.classList.add('on');
     veil.classList.add('off');
   }
   var pending = 2;
   function done(){ if(--pending <= 0) reveal(); }
-  [dayEl, nightEl].forEach(function(im){
-    if(im.complete) done();
-    else { im.addEventListener('load', done); im.addEventListener('error', done); }
-  });
-  setTimeout(reveal, 2500); // never leave a black page
+  function watch(){
+    pending = 2;
+    [dayEl, nightEl].forEach(function(im){
+      if(!im) { done(); return; }
+      if(im.complete) done();
+      else { im.addEventListener('load', done); im.addEventListener('error', done); }
+    });
+  }
+  watch();
+  setTimeout(reveal, 2500);
 })();
 </script>
 </body>
