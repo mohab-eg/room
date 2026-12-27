@@ -216,7 +216,7 @@
     scene.style.height = h+'px';
     scene.style.left = ((vw-w)/2)+'px';
     scene.style.top = ((vh-h)/2)+'px';
-    if(zoomed) applyZoom();
+    if(zoomed && !moving) applyZoom();
   }
 
   // camera target: as if you sat down at the desk, the screen filling your view
@@ -246,8 +246,22 @@
     scene.style.transform = 'translate3d('+t.tx+'px,'+t.ty+'px,0) scale('+t.k+')';
   }
 
+  // a tap while the camera is travelling must not restart or rewind the move
+  var moving = false, moveTimer = null;
+  function zoomDuration(){
+    var v = getComputedStyle(document.documentElement).getPropertyValue('--zoom-ms');
+    var n = parseFloat(v) || 3400;
+    return /ms/.test(v) ? n : n*1000;
+  }
+  function setMoving(){
+    moving = true;
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(function(){ moving = false; }, zoomDuration() + 150);
+  }
+
   function zoomIn(){
-    if(zoomed) return;
+    if(zoomed || moving) return;
+    setMoving();
     zoomed = true; px = py = 0;
     if(chairEl) chairEl.classList.add('gone');
     vig.classList.add('on');
@@ -258,6 +272,7 @@
 
   function zoomOut(){
     if(!zoomed) return;
+    setMoving();
     zoomed = false;
     if(chairEl) chairEl.classList.remove('gone');
     vig.classList.remove('on');
@@ -270,6 +285,7 @@
   stage.addEventListener('click', function(e){
     if(!e.target.closest('.hit')) return;
     e.preventDefault();
+    if(moving) return;                 // the camera is already on its way
     zoomed ? zoomOut() : zoomIn();
   });
 
@@ -326,7 +342,7 @@
     window.visualViewport.addEventListener('scroll', refit);
   }
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) refit(); });
-  window.addEventListener('touchstart', function(){ setTimeout(refit, 220); }, {passive:true});
+  window.addEventListener('touchstart', function(){ if(moving) return; setTimeout(refit, 220); }, {passive:true});
   // the browser's bars settle at their own pace after load: keep re-measuring
   [0,120,350,800,1600,3000,6000].forEach(function(ms){ setTimeout(refit, ms); });
 
