@@ -618,6 +618,10 @@ function build() {
       // read as a pale grey slab at the pedestal's edge, which the photo does not have
       const bodyMat = new THREE.MeshBasicMaterial({ map: walnut(1, [124, 92, 60]) });
       const innerMat = new THREE.MeshBasicMaterial({ map: walnut(1, [46, 32, 21]) });
+      // the body's outer sides sit at the pedestal's edge, where a lit walnut face reads
+      // as a pale slab at rest; they are dimmed to shadow while the drawer is closed and
+      // come up to full walnut as it opens (see shadeDrawers)
+      const sideMat = new THREE.MeshBasicMaterial({ map: walnut(1, [124, 92, 60]) });
       const part = (w, h, d, x, y, z, mat) => {
         const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
         m.position.set(x, y, z);
@@ -625,11 +629,18 @@ function build() {
         g.add(m);
         return m;
       };
-      const bw = fw - 0.055, bh = fh - 0.030, zc = PED_Z1 - D / 2;
+      // the body meets the face: any gap between them shows the room through the
+      // opening's top corners once the drawer is out
+      const ZB = PED_Z1;
+      const bw = fw - 0.024, bh = fh - 0.030, zc = ZB - D / 2;
       part(bw, 0.012, D, 0, -bh / 2 + 0.012, zc, innerMat);            // bottom
-      part(bw, bh, 0.012, 0, 0, PED_Z1 - D + 0.006, innerMat);         // back
-      part(0.012, bh, D, -(bw / 2) + 0.006, 0, zc, bodyMat);           // left side
-      part(0.012, bh, D, (bw / 2) - 0.006, 0, zc, bodyMat);            // right side
+      part(bw, bh, 0.012, 0, 0, ZB - D + 0.006, innerMat);             // back
+      // the bodies' outer sides sit at the pedestal's edge, where the camera can
+      // see them past the inset carcass: in the bright body walnut they read as a
+      // lit slab hanging off the pedestal. Near the carcass's own shadow tone they
+      // disappear at rest and still read as the drawer's sides when it is pulled out.
+      part(0.012, bh, D, -(bw / 2) + 0.006, 0, zc, sideMat);           // left side
+      part(0.012, bh, D, (bw / 2) - 0.006, 0, zc, sideMat);            // right side
 
       // re-anchor the anchored face to the group origin (x/y only, z stays on the pedestal front)
       const pa = front.geometry.attributes.position;
@@ -638,7 +649,9 @@ function build() {
       front.geometry.computeBoundingSphere();
       g.add(front);
 
+      front.material.side = THREE.DoubleSide;   // no see-through at the face's edges once it is out
       g.userData.front = front;
+      g.userData.sideMat = sideMat;
       drawers.push(g);
       deskGroup.add(g);
     }
@@ -839,12 +852,20 @@ function build() {
       n++;
     });
   }
+  function shadeDrawers() {
+    for (const g of drawers) {
+      const travel = Math.abs(g.userData.openZ) || 1;
+      const f = Math.min(1, Math.abs(g.position.z) / travel);
+      if (g.userData.sideMat) g.userData.sideMat.color.setScalar(0.10 + 0.90 * f);
+    }
+  }
   if (params.has('nochair') && chairMesh) chairMesh.visible = false;
   if (params.has('cam')) applyCamera(parseFloat(params.get('cam')) || 0);
   if (params.has('open')) {
     const idx = parseInt(params.get('open'), 10) || 0;
     if (drawers[idx]) { drawers[idx].position.z = drawers[idx].userData.openZ; drawers[idx].userData.t = drawers[idx].userData.openZ; }
   }
+  shadeDrawers();
   renderer.render(scene, camera);
   if (params.has('bbox')) {
     let bn = 0;
@@ -934,6 +955,7 @@ function tick(now) {
     d.userData.t += (target - d.userData.t) * 0.06;
     d.position.z = d.userData.t;
   }
+  shadeDrawers();
   if (mb) {
     // scene -> composite with the previous frame -> screen
     renderer.setRenderTarget(mb.scene);
