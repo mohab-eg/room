@@ -935,7 +935,10 @@ function tick(now) {
   }
   const t = (now - t0) / 1000;
   const camT = params.has('still') ? 0 : Math.min(1, Math.max(0, (Math.sin(t * 0.32 - Math.PI / 2) * 0.5 + 0.5)));
-  if (!SHOT) applyCamera(camT * 0.9);
+  // HOTFIX: the photo skin only holds at the approved viewpoint. Any drift away from
+  // it separates the modelled screen and desk props from the photo behind them (a
+  // doubled wordmark, a photo card floating on the desk), so the camera stays put.
+  if (!SHOT) applyCamera(0);
 
   if (fxMotes.mesh) {
     const mm = fxMotes.mesh, sd = fxMotes.seeds;
