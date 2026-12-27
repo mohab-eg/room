@@ -15,6 +15,8 @@
     --ink:#07080a;
     --zoom-ms:3400ms;
     --ease:cubic-bezier(.42,.02,.22,1);
+    --zoomout-ms:2400ms;
+    --zoomout-ease:cubic-bezier(.37,0,.63,1);
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{height:100%;background:var(--ink);overflow:hidden;
@@ -32,6 +34,7 @@
     transition:transform 700ms cubic-bezier(.33,.1,.25,1);
   }
   .scene.zooming{transition:transform var(--zoom-ms) var(--ease)}
+  .scene.zoomout{transition:transform var(--zoomout-ms) var(--zoomout-ease)}
   .scene.instant{transition:none}
   .scene.off{display:none}
 
@@ -138,7 +141,7 @@
     z-index:9;pointer-events:none;display:none}
 
   @media (prefers-reduced-motion:reduce){
-    :root{--zoom-ms:600ms}
+    :root{--zoom-ms:600ms;--zoomout-ms:600ms}
     .scene img.night,.screen,#veil{transition:none}
   }
 </style>
@@ -231,6 +234,7 @@
     zoomed = false;
     scaleK = 1;
     scene.classList.remove('zooming');
+    scene.classList.remove('zoomout');
     scene.style.transform = 'translate3d(0,0,0) scale(1)';
     vig.classList.remove('on');
     clearTimeout(backTimer);
@@ -246,8 +250,52 @@
     CH.base = box.querySelector('.cbase');
     CH.sh = box.querySelector('.cshadow');
     CH.grab = box.querySelector('.cgrab');
+    maskFor(box.querySelector('img.cday'));
     CH.x = CH.tx = 0;
     bindChair();
+  }
+
+  // the chair PNG is mostly empty air: only the pixels that belong to the chair may be grabbed
+  var maskCache = {}, mask = null, maskW = 0, maskH = 0;
+  function maskFor(img){
+    mask = null; maskW = maskH = 0;
+    if(!img) return;
+    var src = img.getAttribute('src') || img.getAttribute('data-src') || '';
+    if(!src) return;
+    if(maskCache[src]){ mask = maskCache[src].a; maskW = maskCache[src].w; maskH = maskCache[src].h; return; }
+    function build(){
+      try{
+        var MW = 240, MH = 240;
+        var c = document.createElement('canvas'); c.width = MW; c.height = MH;
+        var x = c.getContext('2d');
+        x.clearRect(0,0,MW,MH);
+        x.drawImage(img, 0, 0, MW, MH);
+        var d = x.getImageData(0,0,MW,MH).data;
+        var a = new Uint8Array(MW*MH);
+        for(var i=0, j=3; i<a.length; i++, j+=4) a[i] = d[j];
+        maskCache[src] = {a:a, w:MW, h:MH};
+        if(CH.box && CH.box.querySelector('img.cday') === img){ mask = a; maskW = MW; maskH = MH; }
+      }catch(err){}
+    }
+    if(img.complete && img.naturalWidth) build();
+    else img.addEventListener('load', build, {once:true});
+  }
+  function onChair(cx, cy){
+    if(!mask) return true;                     // mask not ready: keep the old behaviour
+    var r = CH.box.getBoundingClientRect();
+    if(!r.width || !r.height) return true;
+    var u = (cx - r.left)/r.width, v = (cy - r.top)/r.height;
+    if(u < 0 || u > 1 || v < 0 || v > 1) return false;
+    var mx = Math.round(u*(maskW-1)), my = Math.round(v*(maskH-1));
+    if(mask[my*maskW+mx] > 40) return true;
+    for(var dy=-1; dy<=1; dy++){               // one pixel of slack, so the edge still grabs
+      for(var dx=-1; dx<=1; dx++){
+        var nx = mx+dx, ny = my+dy;
+        if(nx<0 || ny<0 || nx>=maskW || ny>=maskH) continue;
+        if(mask[ny*maskW+nx] > 96) return true;
+      }
+    }
+    return false;
   }
 
   function bindChair(){
@@ -256,6 +304,7 @@
     g.dataset.bound = '1';
     g.addEventListener('pointerdown', function(e){
       if(e.button && e.button !== 0) return;
+      if(!onChair(e.clientX, e.clientY)) return;   // pressed the air beside the chair, not the chair
       CH.drag = true; CH.pid = e.pointerId;
       CH.sx = e.clientX; CH.stx = CH.tx;
       CH.box.classList.add('dragging');
@@ -282,7 +331,13 @@
     g.addEventListener('pointercancel', end);
     g.addEventListener('lostpointercapture', end);
     // a tap on the chair is not a tap on the screen
-    g.addEventListener('click', function(e){ e.stopPropagation(); e.preventDefault(); });
+    g.addEventListener('click', function(e){
+      if(onChair(e.clientX, e.clientY)){ e.stopPropagation(); e.preventDefault(); return; }
+      g.style.pointerEvents = 'none';
+      var under = document.elementFromPoint(e.clientX, e.clientY);
+      g.style.pointerEvents = '';
+      if(under && under.closest && under.closest('.hit')) under.click();
+    });
   }
 
   function simDot(x,y){
@@ -441,6 +496,7 @@
     zoomed = true;
     PX.on = false; PX.x = PX.y = PX.tx = PX.ty = 0;
     scene.classList.remove('instant');
+    scene.classList.remove('zoomout');
     setMoving();
     vig.classList.add('on');
     applyZoom();
@@ -458,7 +514,8 @@
     vig.classList.remove('on');
     clearTimeout(backTimer);
     back.classList.remove('on');
-    scene.classList.add('zooming');
+    scene.classList.remove('zooming');
+    scene.classList.add('zoomout');
     scene.style.transform = 'translate3d(0,0,0) scale(1)';
   }
 
@@ -482,7 +539,7 @@
   // writing the transform straight from pointermove fought the 700ms CSS transition on .scene
   // (every move restarted it), which is what made the room tremble under the cursor.
   window.addEventListener('pointermove', function(e){
-    if(zoomed || reduce || CH.drag || e.pointerType === 'touch') return;
+    if(zoomed || moving || reduce || CH.drag || e.pointerType === 'touch') return;
     var vw = window.innerWidth, vh = window.innerHeight;
     PX.tx = ((e.clientX/vw) - .5) * -14;
     PX.ty = ((e.clientY/vh) - .5) * -9;
