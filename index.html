@@ -42,6 +42,8 @@
     opacity:0;transition:opacity .9s ease .35s;
   }
   .screen.on{opacity:1}
+  .screen::after{content:'';position:absolute;inset:0;pointer-events:none;
+    box-shadow:inset 0 0 9px 5px rgba(0,0,0,.8)}
   .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
 
   /* the chair back sits in front of the screen, then falls away as the camera moves in */
@@ -62,24 +64,20 @@
 
   /* wide (landscape) room */
   #sw .screen{
-    left:40.670%;top:31.987%;width:16.807%;height:15.144%;
-    clip-path:polygon(0.3% 0.4%, 50% 2.07%, 99.7% 1.0%, 99.7% 99.2%, 50% 99.6%, 0.3% 98.5%);
+    left:40.521%;top:31.721%;width:17.105%;height:15.516%;
   }
   #sw .screen.night{
-    left:40.968%;top:31.774%;width:16.688%;height:14.984%;
-    clip-path:polygon(0.6% 0.8%, 99.4% 0.6%, 99.4% 99.2%, 0.6% 99.0%);
+    left:40.820%;top:31.509%;width:16.985%;height:15.356%;
   }
   #sw .chair{left:44.258%;top:43.039%;width:11.364%;height:7.970%}
   #sw .hit{left:39.5%;top:30.5%;width:19.5%;height:18%}
 
   /* tall (portrait) room */
   #st .screen{
-    left:34.963%;top:42.046%;width:27.949%;height:6.758%;
-    clip-path:polygon(0.3% 0.5%, 50% 1.4%, 99.7% 1.0%, 99.7% 99.3%, 50% 99.6%, 0.3% 98.7%);
+    left:34.697%;top:41.896%;width:28.480%;height:6.968%;
   }
   #st .screen.night{
-    left:36.663%;top:41.777%;width:24.761%;height:6.968%;
-    clip-path:polygon(0.6% 0.8%, 99.4% 1.2%, 99.4% 99.0%, 0.6% 99.2%);
+    left:36.398%;top:41.627%;width:25.292%;height:7.177%;
   }
   #st .hit{left:33%;top:40.3%;width:33%;height:11%}
 
@@ -215,8 +213,8 @@
     scene.style.transform = keep;
     if(!had) scene.classList.remove('instant');
     var kH = (0.58*vh)/sh;
-    var kCap = vw/(minVis*sw);
-    var k = Math.max(Math.min(kH, kCap), 1.5);
+    var kFit = Math.min((vw*0.90)/sw, (vh*0.86)/sh);
+    var k = Math.max(Math.min(kH, kFit), 1.5);
     return {k:k, tx: vw/2 - scene.offsetLeft - k*cx, ty: vh/2 - scene.offsetTop - k*cy};
   }
 
