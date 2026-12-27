@@ -52,6 +52,10 @@
   }
   .scene img.chair.gone{opacity:0;transform:translateY(34%) scale(1.06)}
 
+  .screen.night{display:none}
+  body.nightmode .screen.night{display:block}
+  body.nightmode .screen.day{display:none}
+
   /* tap target over the monitor */
   .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer;border-radius:6px}
   .hit:focus-visible{outline:2px solid rgba(158,196,190,.55);outline-offset:4px}
@@ -61,6 +65,10 @@
     left:42.196%;top:34.538%;width:13.906%;height:12.859%;
     clip-path:polygon(0.3% 0.4%, 50% 2.07%, 99.7% 1.0%, 99.7% 99.2%, 50% 99.6%, 0.3% 98.5%);
   }
+  #sw .screen.night{
+    left:42.135%;top:33.263%;width:14.085%;height:13.443%;
+    clip-path:polygon(0.6% 0.8%, 99.4% 0.6%, 99.4% 99.2%, 0.6% 99.0%);
+  }
   #sw .chair{left:44.258%;top:43.039%;width:11.364%;height:7.970%}
   #sw .hit{left:40.5%;top:32.5%;width:17.5%;height:17.5%}
 
@@ -68,6 +76,10 @@
   #st .screen{
     left:36.291%;top:42.853%;width:25.239%;height:6.340%;
     clip-path:polygon(0.3% 0.5%, 50% 1.4%, 99.7% 1.0%, 99.7% 99.3%, 50% 99.6%, 0.3% 98.7%);
+  }
+  #st .screen.night{
+    left:38.789%;top:42.764%;width:20.244%;height:6.160%;
+    clip-path:polygon(0.6% 0.8%, 99.4% 1.2%, 99.4% 99.0%, 0.6% 99.2%);
   }
   #st .hit{left:33%;top:40.5%;width:32.5%;height:11%}
 
@@ -110,7 +122,8 @@
   <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46">
     <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
-    <div class="screen"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen day"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen night"><img data-src="wall.jpg" alt="" draggable="false"></div>
     <img class="chair" data-src="chair.png" alt="" draggable="false">
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
@@ -118,7 +131,8 @@
   <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70">
     <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
-    <div class="screen"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen day"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen night"><img data-src="wall.jpg" alt="" draggable="false"></div>
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
 </div>
@@ -192,7 +206,9 @@
     var had = scene.classList.contains('instant');
     scene.classList.add('instant');
     scene.style.transform = 'none';
-    var r = screenEl.getBoundingClientRect();
+    var vis = scene.querySelector('.screen.night');
+    if(!vis || getComputedStyle(vis).display === 'none') vis = scene.querySelector('.screen.day') || screenEl;
+    var r = vis.getBoundingClientRect();
     var sw = r.width, sh = r.height;
     var cx = (r.left + r.width/2)  - scene.offsetLeft;
     var cy = (r.top  + r.height/2) - scene.offsetTop;
@@ -272,6 +288,7 @@
     [].forEach.call(document.querySelectorAll('img.night'), function(n){
       n.classList.toggle('on', !isDay);
     });
+    document.body.classList.toggle('nightmode', !isDay);
   }
 
   window.addEventListener('resize', function(){ pick(); fit(); });
@@ -282,7 +299,7 @@
   setInterval(setTimeOfDay, 60000);
 
   function reveal(){
-    if(screenEl) screenEl.classList.add('on');
+    [].forEach.call(document.querySelectorAll('.screen'), function(s){ s.classList.add('on'); });
     veil.classList.add('off');
   }
   var pending = 2;
