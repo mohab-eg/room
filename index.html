@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,12 +17,13 @@
     --ease:cubic-bezier(.42,.02,.22,1);
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%;background:var(--ink);overflow:hidden}
+  html,body{height:100%;background:var(--ink);overflow:hidden;
+    touch-action:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   body{
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     -webkit-user-select:none;user-select:none;overscroll-behavior:none;
   }
-  #stage{position:fixed;inset:0;overflow:hidden;background:var(--ink)}
+  #stage{position:fixed;inset:0;overflow:hidden;background:var(--ink);touch-action:none}
 
   .scene{
     position:absolute;top:0;left:0;
@@ -118,14 +119,15 @@
     .scene img.night,.scene img.chair,.screen,#veil{transition:none}
   }
 </style>
+<style>.screen{background:none!important}.screen::after{display:none!important}</style>
 </head>
 <body>
 <div id="stage">
   <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46">
     <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
-    <div class="screen day"><img data-src="wall.jpg" alt="" draggable="false"></div>
-    <div class="screen night"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen day"></div>
+    <div class="screen night"></div>
     <img class="chair" data-src="chair.png" alt="" draggable="false">
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
@@ -133,8 +135,8 @@
   <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70">
     <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
-    <div class="screen day"><img data-src="wall.jpg" alt="" draggable="false"></div>
-    <div class="screen night"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen day"></div>
+    <div class="screen night"></div>
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
 </div>
@@ -215,7 +217,7 @@
     scene.style.height = h+'px';
     scene.style.left = ((vw-w)/2)+'px';
     scene.style.top = ((vh-h)/2)+'px';
-    if(zoomed) applyZoom();
+    if(zoomed && !moving) applyZoom();
   }
 
   // camera target: as if you sat down at the desk, the screen filling your view
@@ -245,9 +247,23 @@
     scene.style.transform = 'translate3d('+t.tx+'px,'+t.ty+'px,0) scale('+t.k+')';
   }
 
+  // a tap while the camera is travelling must not restart or rewind the move
+  var moving = false, moveTimer = null;
+  function zoomDuration(){
+    var v = getComputedStyle(document.documentElement).getPropertyValue('--zoom-ms');
+    var n = parseFloat(v) || 3400;
+    return /ms/.test(v) ? n : n*1000;
+  }
+  function setMoving(){
+    moving = true;
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(function(){ moving = false; }, zoomDuration() + 150);
+  }
+
   function zoomIn(){
-    if(zoomed) return;
+    if(zoomed || moving) return;
     zoomed = true; px = py = 0;
+    setMoving();
     if(chairEl) chairEl.classList.add('gone');
     vig.classList.add('on');
     applyZoom();
@@ -256,8 +272,9 @@
   }
 
   function zoomOut(){
-    if(!zoomed) return;
+    if(!zoomed || moving) return;
     zoomed = false;
+    setMoving();
     if(chairEl) chairEl.classList.remove('gone');
     vig.classList.remove('on');
     clearTimeout(backTimer);
