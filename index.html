@@ -43,13 +43,13 @@
 
   /* the monitor panel: his desktop, clipped to the screen in the photo */
   .screen{
-    position:absolute;overflow:hidden;
+    position:absolute;overflow:hidden;background:#000;
     opacity:0;transition:opacity .9s ease .35s;
   }
   .screen.on{opacity:1}
   .screen::after{content:'';position:absolute;inset:0;pointer-events:none;
     box-shadow:inset 0 0 9px 5px rgba(0,0,0,.8)}
-  .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
+  .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;object-position:center center}
 
   /* the chair back sits in front of the screen, then falls away as the camera moves in */
   .scene img.chair{
@@ -82,7 +82,7 @@
     left:34.697%;top:41.896%;width:28.480%;height:6.968%;
   }
   #st .screen.night{
-    left:36.398%;top:41.627%;width:25.292%;height:7.177%;
+    left:34.804%;top:41.732%;width:28.480%;height:6.968%;
   }
   #st .hit{left:33%;top:40.3%;width:33%;height:11%}
 
@@ -134,8 +134,8 @@
   <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70">
     <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
-    <div class="screen day"><img data-src="wall.jpg" alt="" draggable="false"></div>
-    <div class="screen night"><img data-src="wall.jpg" alt="" draggable="false"></div>
+    <div class="screen day"><img data-src="wall-p.jpg" alt="" draggable="false"></div>
+    <div class="screen night"><img data-src="wall-p.jpg" alt="" draggable="false"></div>
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
 </div>
@@ -298,15 +298,6 @@
   document.addEventListener('keydown', function(e){
     if(e.key === 'Escape') zoomOut();
   });
-
-  window.addEventListener('pointermove', function(e){
-    if(zoomed || reduce || e.pointerType === 'touch') return;
-    var vw = window.innerWidth, vh = window.innerHeight;
-    px = ((e.clientX/vw) - .5) * -14;
-    py = ((e.clientY/vh) - .5) * -9;
-    scene.classList.remove('zooming');
-    scene.style.transform = 'translate3d('+px+'px,'+py+'px,0) scale(1)';
-  }, {passive:true});
 
   // day or night by Cairo time
   function cairoHour(){
