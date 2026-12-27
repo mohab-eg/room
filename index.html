@@ -51,13 +51,31 @@
     box-shadow:inset 0 0 9px 5px rgba(0,0,0,.8)}
   .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
 
-  /* the chair back sits in front of the screen, then falls away as the camera moves in */
-  .scene img.chair{
-    pointer-events:none;
-    transition:transform var(--zoom-ms) var(--ease), opacity 1400ms ease;
-    will-change:transform,opacity;
+  /* the chair: its own layer, cut out of the photo, dragged like a real chair */
+  .chairbox{
+    position:absolute;aspect-ratio:1/1;
+    pointer-events:none;will-change:transform;
+    transform-origin:51% 89%;
+    z-index:2;
   }
-  .scene img.chair.gone{opacity:0;transform:translateY(34%) scale(1.06)}
+  .chairbox img{position:absolute;inset:0;width:100%;height:100%;
+    pointer-events:none;-webkit-user-drag:none;
+    filter:brightness(.94) contrast(1.07) saturate(.95)}
+  .chairbox img.cbase{clip-path:inset(74% 0 0 0);transform-origin:51% 89%;will-change:transform}
+  .chairbox img.cnight{opacity:0;transition:opacity 2.6s ease}
+  body.nightmode .chairbox img.cnight{opacity:1}
+  body.nightmode .chairbox img.cday{opacity:0}
+  .chairbox .cshadow{
+    position:absolute;left:17%;top:86.5%;width:66%;height:9.5%;
+    border-radius:50%;
+    background:radial-gradient(closest-side, rgba(0,0,0,.95), rgba(0,0,0,.72) 34%, rgba(0,0,0,.28) 64%, rgba(0,0,0,0) 100%);
+    filter:blur(3px);opacity:.8;will-change:transform,opacity;
+  }
+  .chairbox .cgrab{
+    position:absolute;inset:0;pointer-events:auto;cursor:grab;touch-action:none;
+    background:none;border:0;padding:0;
+  }
+  .chairbox.dragging .cgrab{cursor:grabbing}
 
   .screen.night{display:none}
   body.nightmode .screen.night{display:block}
@@ -74,7 +92,7 @@
   #sw .screen.night{
     left:40.820%;top:31.509%;width:16.985%;height:15.356%;
   }
-  #sw .chair{left:44.258%;top:43.039%;width:11.364%;height:7.970%}
+  #sw .chairbox{left:31.29%;top:39.70%;width:32.78%}
   #sw .hit{left:39.5%;top:30.5%;width:19.5%;height:18%}
 
   /* tall (portrait) room */
@@ -84,6 +102,7 @@
   #st .screen.night{
     left:36.398%;top:41.627%;width:25.292%;height:7.177%;
   }
+  #st .chairbox{left:16.17%;top:48.40%;width:71.60%}
   #st .hit{left:33%;top:40.3%;width:33%;height:11%}
 
   #back{
@@ -114,29 +133,48 @@
   #veil{position:fixed;inset:0;background:var(--ink);pointer-events:none;transition:opacity 1.6s ease;z-index:5}
   #veil.off{opacity:0}
 
+  #simdot{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;
+    border:1.5px solid rgba(255,255,255,.85);background:rgba(255,255,255,.22);
+    z-index:9;pointer-events:none;display:none}
+
   @media (prefers-reduced-motion:reduce){
     :root{--zoom-ms:600ms}
-    .scene img.night,.scene img.chair,.screen,#veil{transition:none}
+    .scene img.night,.screen,#veil{transition:none}
   }
 </style>
 <style>.screen{background:none!important}.screen::after{display:none!important}</style>
 </head>
 <body>
 <div id="stage">
-  <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46">
+  <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46" data-cmin="-0.115" data-cmax="0.095">
     <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
     <div class="screen day"></div>
     <div class="screen night"></div>
-    <img class="chair" data-src="chair.png" alt="" draggable="false">
+    <div class="chairbox">
+      <div class="cshadow"></div>
+      <img class="cday" data-src="chair-d.png" alt="" draggable="false">
+      <img class="cnight" data-src="chair-n.png" alt="" draggable="false">
+      <img class="cday cbase" data-src="chair-d.png" alt="" draggable="false">
+      <img class="cnight cbase" data-src="chair-n.png" alt="" draggable="false">
+      <button class="cgrab" aria-label="Move the chair"></button>
+    </div>
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
 
-  <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70">
+  <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70" data-cmin="-0.075" data-cmax="0.055">
     <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
     <div class="screen day"></div>
     <div class="screen night"></div>
+    <div class="chairbox">
+      <div class="cshadow"></div>
+      <img class="cday" data-src="chair-pd.png" alt="" draggable="false">
+      <img class="cnight" data-src="chair-pn.png" alt="" draggable="false">
+      <img class="cday cbase" data-src="chair-pd.png" alt="" draggable="false">
+      <img class="cnight cbase" data-src="chair-pn.png" alt="" draggable="false">
+      <button class="cgrab" aria-label="Move the chair"></button>
+    </div>
     <button class="hit" aria-label="Look at the screen"></button>
   </div>
 </div>
@@ -145,6 +183,7 @@
 </button>
 <div id="vig"></div>
 <div id="veil"></div>
+<div id="simdot"></div>
 
 <script>
 (function(){
@@ -156,10 +195,19 @@
   var wide = document.getElementById('sw');
   var tall = document.getElementById('st');
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var Q = new URLSearchParams(location.search);
+  var SIM = Q.has('sim') || Q.has('simrun');
 
-  var scene = null, screenEl = null, chairEl = null, dayEl = null, nightEl = null;
+  var scene = null, screenEl = null, dayEl = null, nightEl = null;
   var AR = 1.7770, minVis = 0.46;
   var zoomed = false, px = 0, py = 0;
+  var scaleK = 1;
+
+  // ---- chair state: weight, inertia, no rubber-band ----
+  var CH = {box:null, base:null, sh:null, grab:null,
+            x:0, v:0, tx:0, min:0, max:0, rot:0, rv:0, roll:0,
+            drag:false, pid:null, sx:0, stx:0};
+  var sim = null;
 
   function load(sc){
     [].forEach.call(sc.querySelectorAll('img[data-src]'), function(im){
@@ -175,20 +223,108 @@
     tall.classList.toggle('off', next !== tall);
     scene = next;
     screenEl = scene.querySelector('.screen');
-    chairEl = scene.querySelector('.chair');
     var imgs = scene.querySelectorAll('img.layer');
     dayEl = imgs[0]; nightEl = imgs[1];
     AR = parseFloat(scene.getAttribute('data-ar'));
     minVis = parseFloat(scene.getAttribute('data-minvis'));
     zoomed = false;
+    scaleK = 1;
     scene.classList.remove('zooming');
     scene.style.transform = 'translate3d(0,0,0) scale(1)';
-    if(chairEl) chairEl.classList.remove('gone');
     vig.classList.remove('on');
     clearTimeout(backTimer);
     back.classList.remove('on');
+    chairSetup();
     load(scene);
     fit();
+  }
+
+  function chairSetup(){
+    var box = scene.querySelector('.chairbox');
+    CH.box = box;
+    CH.base = box.querySelector('.cbase');
+    CH.sh = box.querySelector('.cshadow');
+    CH.grab = box.querySelector('.cgrab');
+    CH.x = CH.tx = 0;
+    bindChair();
+  }
+
+  function bindChair(){
+    var g = CH.grab;
+    if(!g || g.dataset.bound) return;
+    g.dataset.bound = '1';
+    g.addEventListener('pointerdown', function(e){
+      if(e.button && e.button !== 0) return;
+      CH.drag = true; CH.pid = e.pointerId;
+      CH.sx = e.clientX; CH.stx = CH.tx;
+      CH.box.classList.add('dragging');
+      try{ g.setPointerCapture(e.pointerId); }catch(err){}
+      e.preventDefault(); e.stopPropagation();
+    });
+    g.addEventListener('pointermove', function(e){
+      if(!CH.drag || e.pointerId !== CH.pid) return;
+      var dx = (e.clientX - CH.sx) / (scaleK || 1);
+      CH.tx = Math.max(CH.min, Math.min(CH.max, CH.stx + dx));
+      simDot(e.clientX, e.clientY);
+      e.preventDefault();
+    });
+    function end(e){
+      if(!CH.drag || (e && e.pointerId !== CH.pid)) return;
+      CH.drag = false; CH.pid = null;
+      CH.box.classList.remove('dragging');
+      if(e) e.preventDefault();
+    }
+    g.addEventListener('pointerup', end);
+    g.addEventListener('pointercancel', end);
+    g.addEventListener('lostpointercapture', end);
+    // a tap on the chair is not a tap on the screen
+    g.addEventListener('click', function(e){ e.stopPropagation(); e.preventDefault(); });
+  }
+
+  function simDot(x,y){
+    var d = document.getElementById('simdot');
+    if(!d || !Q.has('dot')) return;
+    d.style.display = 'block';
+    d.style.left = x+'px'; d.style.top = y+'px';
+  }
+
+  // one physics step. weight = spring while dragging, inertia after release
+  function chairStep(dt){
+    var k = CH.drag ? 78 : 0;
+    var damp = CH.drag ? 14 : 3.6;
+    CH.v += (CH.tx - CH.x) * k * dt;
+    CH.v *= Math.exp(-damp * dt);
+    CH.x += CH.v * dt;
+    if(CH.x < CH.min){ CH.x = CH.min; if(CH.v < 0) CH.v = 0; }
+    if(CH.x > CH.max){ CH.x = CH.max; if(CH.v > 0) CH.v = 0; }
+    if(!CH.drag && Math.abs(CH.v) < 1.2 && Math.abs(CH.tx - CH.x) < 0.3){ CH.v = 0; CH.x = CH.tx; }
+
+    var rt = Math.max(-9, Math.min(9, CH.v * 0.0115));     // turns with the speed and the way it is pulled
+    CH.rv += (rt - CH.rot) * 52 * dt;
+    CH.rv *= Math.exp(-10 * dt);
+    CH.rot += CH.rv * dt;
+
+    CH.roll += CH.v * dt;
+    var sp = Math.min(1, Math.abs(CH.v) / 150);
+    var bob = sp * Math.sin(CH.roll / 24) * 0.9;
+
+    if(CH.box){
+      CH.box.style.transform = 'translate3d('+CH.x.toFixed(2)+'px,'+bob.toFixed(2)+'px,0) rotate('+CH.rot.toFixed(2)+'deg)';
+      if(CH.base) CH.base.style.transform = 'rotate('+(-CH.rot*0.55).toFixed(2)+'deg)';
+      if(CH.sh){
+        CH.sh.style.transform = 'translate3d('+CH.x.toFixed(2)+'px,0,0) scaleX('+(1+Math.min(.20,Math.abs(CH.v)/2400)).toFixed(3)+')';
+        CH.sh.style.opacity = (0.52 - Math.min(.16, Math.abs(CH.v)/3400)).toFixed(3);
+      }
+    }
+  }
+
+  var lastT = 0;
+  function loop(t){
+    if(window.__frozen) return;
+    var dt = lastT ? Math.min(0.05, (t - lastT)/1000) : 0.016;
+    lastT = t;
+    chairStep(dt);
+    requestAnimationFrame(loop);
   }
 
   // the size of the area the room has to cover: iOS Safari can keep the layout
@@ -217,6 +353,13 @@
     scene.style.height = h+'px';
     scene.style.left = ((vw-w)/2)+'px';
     scene.style.top = ((vh-h)/2)+'px';
+    var sw2 = scene.clientWidth || 1;
+    var mn = parseFloat(scene.getAttribute('data-cmin')) * sw2;
+    var mx = parseFloat(scene.getAttribute('data-cmax')) * sw2;
+    if(Math.abs(mn - CH.min) > 0.5 || Math.abs(mx - CH.max) > 0.5){
+      CH.min = mn; CH.max = mx;
+      CH.x = CH.tx = Math.max(mn, Math.min(mx, CH.x));
+    }
     if(zoomed && !moving) applyZoom();
   }
 
@@ -243,6 +386,7 @@
 
   function applyZoom(){
     var t = target();
+    scaleK = t.k;
     scene.classList.add('zooming');
     scene.style.transform = 'translate3d('+t.tx+'px,'+t.ty+'px,0) scale('+t.k+')';
   }
@@ -264,7 +408,6 @@
     if(zoomed || moving) return;
     zoomed = true; px = py = 0;
     setMoving();
-    if(chairEl) chairEl.classList.add('gone');
     vig.classList.add('on');
     applyZoom();
     clearTimeout(backTimer);
@@ -274,8 +417,8 @@
   function zoomOut(){
     if(!zoomed || moving) return;
     zoomed = false;
+    scaleK = 1;
     setMoving();
-    if(chairEl) chairEl.classList.remove('gone');
     vig.classList.remove('on');
     clearTimeout(backTimer);
     back.classList.remove('on');
@@ -300,7 +443,7 @@
   });
 
   window.addEventListener('pointermove', function(e){
-    if(zoomed || reduce || e.pointerType === 'touch') return;
+    if(zoomed || reduce || CH.drag || e.pointerType === 'touch') return;
     var vw = window.innerWidth, vh = window.innerHeight;
     px = ((e.clientX/vw) - .5) * -14;
     py = ((e.clientY/vh) - .5) * -9;
@@ -318,9 +461,8 @@
       return (d.getHours() - (d.getTimezoneOffset()/60) + 2 + 24) % 24;
     }
   }
-  function setTimeOfDay(){
-    var h = cairoHour();
-    var isDay = (h >= 6 && h < 18);
+  function setTimeOfDay(force){
+    var isDay = force === true ? true : force === false ? false : (function(){ var h = cairoHour(); return (h >= 6 && h < 18); })();
     [].forEach.call(document.querySelectorAll('img.night'), function(n){
       n.classList.toggle('on', !isDay);
     });
@@ -336,12 +478,13 @@
   }
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) refit(); });
   window.addEventListener('touchstart', function(){ setTimeout(refit, 220); }, {passive:true});
-  // the browser's bars settle at their own pace after load: keep re-measuring
   [0,120,350,800,1600,3000,6000].forEach(function(ms){ setTimeout(refit, ms); });
 
+  if(SIM){ veil.classList.add('off'); veil.style.display='none';
+    [].forEach.call(document.querySelectorAll('.chairbox img,.layer,.screen'),function(el){el.style.transition='none';}); }
   pick();
-  setTimeOfDay();
-  setInterval(setTimeOfDay, 60000);
+  setTimeOfDay(Q.has('night') ? false : Q.has('day') ? true : undefined);
+  if(!SIM) setInterval(function(){ setTimeOfDay(); }, 60000);
 
   function reveal(){
     [].forEach.call(document.querySelectorAll('.screen'), function(s){ s.classList.add('on'); });
@@ -359,6 +502,43 @@
   }
   watch();
   setTimeout(reveal, 2500);
+  requestAnimationFrame(loop);
+
+  // ---- deterministic motion preview: ?sim=<ms> replays a scripted drag ----
+  if(SIM){
+    var T = parseFloat(Q.get('sim') || Q.get('simrun') || '0') / 1000;
+    var box = scene.querySelector('.chairbox');
+    var w = scene.clientWidth || 1;
+    var step = 1/120, t = 0;
+    // the scripted pointer: grab, pull right, hold, pull left faster, let go, coast
+    function scriptedTarget(tt){
+      var D = 0.085 * w;                      // how far he pulls
+      if(tt < 0.25) return 0;                 // at rest, in front of the desk
+      if(tt < 0.85){                          // pull right, ease in and out
+        var p = (tt-0.25)/0.60;
+        return D*(p<0.5 ? 2*p*p : 1-Math.pow(-2*p+2,2)/2);
+      }
+      if(tt < 0.95) return D;                 // held
+      if(tt < 1.45){                          // push back left, quicker
+        var q = (tt-0.95)/0.50;
+        return D - D*1.9*(q<0.5 ? 2*q*q : 1-Math.pow(-2*q+2,2)/2);
+      }
+      return -D*0.9;
+    }
+    function dragging(tt){ return (tt>=0.25 && tt<0.85) || (tt>=0.95 && tt<1.45); }
+    while(t < T){
+      CH.drag = dragging(t);
+      if(CH.drag) CH.tx = Math.max(CH.min, Math.min(CH.max, scriptedTarget(t)));
+      chairStep(step);
+      t += step;
+    }
+    if(Q.has('dot')){
+      var gb = box.getBoundingClientRect();
+      simDot(gb.left + gb.width*0.5, gb.top + gb.height*0.62);
+    }
+    // freeze the loop so the frame is stable for the screenshot
+    window.__frozen = true;
+  }
 })();
 </script>
 </body>
