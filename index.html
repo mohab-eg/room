@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MOHAB">
 <meta name="theme-color" content="#07080a">
 <meta name="robots" content="noindex, nofollow">
 <title>MOHAB</title>
@@ -185,11 +189,28 @@
     fit();
   }
 
+  // the size of the area the room has to cover: iOS Safari can keep the layout
+  // viewport short after its bars shrink, so take the largest honest reading
+  function viewport(){
+    var vv = window.visualViewport;
+    var vw = Math.max(window.innerWidth || 0, vv ? vv.width : 0);
+    var vh = Math.max(window.innerHeight || 0, vv ? vv.height : 0);
+    var ua = navigator.userAgent || '';
+    var iphone = /iPhone|iPad|iPod/.test(ua) ||
+                 (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+    if(iphone && vh > vw && window.screen){
+      var long = Math.max(window.screen.width || 0, window.screen.height || 0);
+      if(long > vh && long < vh*1.35) vh = long;
+    }
+    return {w:vw, h:vh};
+  }
+
   function fit(){
     if(!scene) return;
-    var vw = window.innerWidth, vh = window.innerHeight;
+    var v = viewport(), vw = v.w, vh = v.h;
     var w = Math.max(vw, vh*AR), h = w/AR;
     if(h < vh){ h = vh; w = h*AR; }
+    w *= 1.02; h *= 1.02;                 // hairline overscan: never a sliver of background
     scene.style.width = w+'px';
     scene.style.height = h+'px';
     scene.style.left = ((vw-w)/2)+'px';
@@ -289,8 +310,17 @@
     document.body.classList.toggle('nightmode', !isDay);
   }
 
-  window.addEventListener('resize', function(){ pick(); fit(); });
-  window.addEventListener('orientationchange', function(){ setTimeout(function(){ pick(); fit(); }, 150); });
+  function refit(){ pick(); fit(); }
+  window.addEventListener('resize', refit);
+  window.addEventListener('orientationchange', function(){ setTimeout(refit, 150); setTimeout(refit, 600); });
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', refit);
+    window.visualViewport.addEventListener('scroll', refit);
+  }
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) refit(); });
+  window.addEventListener('touchstart', function(){ setTimeout(refit, 220); }, {passive:true});
+  // the browser's bars settle at their own pace after load: keep re-measuring
+  [0,120,350,800,1600,3000,6000].forEach(function(ms){ setTimeout(refit, ms); });
 
   pick();
   setTimeOfDay();
