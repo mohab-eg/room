@@ -20,8 +20,19 @@ const params = new URLSearchParams(location.search);
 const FX_ON = !params.has('nofx');
 const NIGHT = params.has('night') || params.has('n');
 const SHOT = params.has('shot');
-const W = SHOT ? 1600 : innerWidth;
-const H = SHOT ? 900 : innerHeight;
+/* PHONE FIX. The room is authored for the photo's own 16:9 frame: every surface is
+   skinned by projecting the photo through the reference camera below. So the
+   reference frame stays FIXED at 1600x900 and the screen shows a CROP of it.
+   An aspect-driven camera (aspect = innerWidth/innerHeight) instead rebuilt the
+   whole room inside the phone's tall window, which squeezed the photograph into a
+   0.46 aspect: the monitor went portrait, the chair stretched, the desk narrowed.
+   Now the phone crops the centre of the approved frame and nothing is warped. */
+const REF_W = 1600, REF_H = 900, REF_ASPECT = REF_W / REF_H;
+let VW = SHOT ? (parseInt(params.get('sw')) || 1600) : innerWidth;
+let VH = SHOT ? (parseInt(params.get('sh')) || 900) : innerHeight;
+const W = VW, H = VH;
+// the visible window: the largest crop of the reference frame with the screen's aspect
+let cropW = REF_W, cropH = REF_H, cropX = 0, cropY = 0;
 
 /* --------------------------------------------------------------- renderer */
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT });
@@ -49,16 +60,25 @@ const CAM0 = new THREE.Vector3(0, 1.32, 3.30);
 const TGT0 = new THREE.Vector3(0, 1.32, -1.90);
 const FOV = 40;
 // vertical shift in pixels, equal to what the old 2.86 deg pitch moved the image by
-const VSHIFT = (H / 2) * (0.26 / 5.20) / Math.tan(FOV * Math.PI / 360);
-const camera = new THREE.PerspectiveCamera(FOV, W / H, 0.05, 60);
-camera.setViewOffset(W, H, 0, VSHIFT, W, H);
+const VSHIFT = (REF_H / 2) * (0.26 / 5.20) / Math.tan(FOV * Math.PI / 360);
+function layoutCrop() {
+  const a = VW / VH;
+  if (a > REF_ASPECT) { cropW = REF_W; cropH = REF_W / a; }
+  else { cropH = REF_H; cropW = REF_H * a; }
+  cropX = (REF_W - cropW) / 2;
+  cropY = (REF_H - cropH) / 2 + VSHIFT;   // same vertical lens shift as the approved view
+}
+const camera = new THREE.PerspectiveCamera(FOV, REF_ASPECT, 0.05, 60);
 camera.position.copy(CAM0);
 camera.lookAt(TGT0);
-// the skinning camera never moves: every surface keeps the photo pixels it was given
+layoutCrop();
+camera.setViewOffset(REF_W, REF_H, cropX, cropY, cropW, cropH);
+// the skinning camera never moves and never re-aspects: every surface keeps the
+// photo pixels it was given, on every screen shape
 const photoCam = camera.clone();
 photoCam.position.copy(CAM0);
 photoCam.lookAt(TGT0);
-photoCam.setViewOffset(W, H, 0, VSHIFT, W, H);
+photoCam.setViewOffset(REF_W, REF_H, 0, VSHIFT, REF_W, REF_H);
 photoCam.updateMatrixWorld(true);
 
 /* ------------------------------------------------------------------ photo */
@@ -659,7 +679,8 @@ function build() {
 
   /* monitor ---------------------------------------------------------------- */
   box(0.68, 0.40, 0.03, 0, 0.98, -0.70, skinMat());         // panel
-  plane(0.62, 0.34, 0, 0.98, -0.6805, 0, skinMat());      // screen face (single quad)
+  // no second screen quad: it sampled the photo a pixel or two off the panel's own
+  // face, and the wordmark is already in the skin the panel projects
   box(0.06, 0.22, 0.05, 0, 0.80, -0.70, dark, false);       // neck
   box(0.30, 0.015, 0.18, 0, 0.775, -0.70, dark, false);     // foot
 
@@ -982,9 +1003,10 @@ function tick(now) {
 
 window.addEventListener('resize', () => {
   if (SHOT) return;
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  VW = innerWidth; VH = innerHeight;
+  renderer.setSize(VW, VH);
+  layoutCrop();
+  camera.setViewOffset(REF_W, REF_H, cropX, cropY, cropW, cropH);
 });
 requestAnimationFrame(tick);
 </script>
