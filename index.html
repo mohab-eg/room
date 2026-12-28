@@ -732,6 +732,7 @@ function build() {
       for (let k = 0; k < pa.count; k++) pa.setXYZ(k, pa.getX(k) - cx, pa.getY(k) - cy, pa.getZ(k));
       pa.needsUpdate = true;
       front.geometry.computeBoundingSphere();
+      front.geometry.computeBoundingBox();   // the face was re-anchored: its box is stale otherwise
       g.add(front);
 
       front.material.side = THREE.DoubleSide;   // no see-through at the face's edges once it is out
@@ -1001,6 +1002,80 @@ function setDrawer(i, open) {
   d.userData.target = open ? d.userData.openZ : 0;
 }
 window.setDrawer = setDrawer;
+
+/* ------------------------------------------------------------------ tapping
+   A tap on a drawer pulls that drawer out where it sits. The camera does not
+   move: the photo skin only holds at the approved viewpoint, so the drawer
+   opens in place instead of travelling. The target is the drawer's own face
+   plus a margin, measured in screen pixels through whatever crop or band the
+   screen is showing, so it stays a finger-sized target on a phone and lands on
+   the same drawer in every framing. */
+const TAP_PAD = 15;          // CSS px of extra target around each drawer face
+const TAP_SLOP = 12;         // a finger that moves more than this is a drag, not a tap
+const _tp = new THREE.Vector3();
+function drawerRects() {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const out = [];
+  for (let i = 0; i < drawers.length; i++) {
+    const d = drawers[i], f = d.userData.front;
+    if (!f) continue;
+    const bb = f.geometry.boundingBox;
+    if (!bb) continue;
+    f.updateWorldMatrix(true, false);
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let k = 0; k < 4; k++) {
+      _tp.set(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, 0).applyMatrix4(f.matrixWorld).project(camera);
+      const sx = (_tp.x * 0.5 + 0.5) * rect.width;
+      const sy = (-_tp.y * 0.5 + 0.5) * rect.height;
+      if (sx < x0) x0 = sx; if (sx > x1) x1 = sx;
+      if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+    }
+    out.push({ i, x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
+               open: +((d.userData.t || 0) / (d.userData.openZ || 1)).toFixed(3) });
+  }
+  return { rect, out };
+}
+function hitDrawer(clientX, clientY) {
+  const { rect, out } = drawerRects();
+  const px = clientX - rect.left, py = clientY - rect.top;
+  let best = -1, bestD = 1e9;
+  for (const r of out) {
+    if (px < r.x0 - TAP_PAD || px > r.x1 + TAP_PAD) continue;
+    if (py < r.y0 - TAP_PAD || py > r.y1 + TAP_PAD) continue;
+    const d = (px - r.cx) * (px - r.cx) + (py - r.cy) * (py - r.cy);
+    if (d < bestD) { bestD = d; best = r.i; }   // overlapping margins go to the nearer drawer
+  }
+  return best;
+}
+function toggleDrawer(i) {
+  const d = drawers[i];
+  if (!d) return;
+  const open = Math.abs(d.userData.target || 0) < 0.01;
+  d.userData.target = open ? d.userData.openZ : 0;
+}
+{
+  const cv = renderer.domElement;
+  cv.style.touchAction = 'manipulation';   // no double-tap zoom delay on the tap
+  let dx = 0, dy = 0, dt = 0, down = false;
+  cv.addEventListener('pointerdown', e => {
+    down = true; dx = e.clientX; dy = e.clientY; dt = performance.now();
+  });
+  cv.addEventListener('pointerup', e => {
+    if (!down) return;
+    down = false;
+    if (Math.hypot(e.clientX - dx, e.clientY - dy) > TAP_SLOP) return;   // a drag, not a tap
+    if (performance.now() - dt > 900) return;                            // a press-and-hold
+    const i = hitDrawer(e.clientX, e.clientY);
+    if (i >= 0) toggleDrawer(i);
+  });
+  cv.addEventListener('pointercancel', () => { down = false; });
+  // desktop: the hand cursor over a drawer says it can be pressed
+  cv.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
+    cv.style.cursor = hitDrawer(e.clientX, e.clientY) >= 0 ? 'pointer' : 'default';
+  });
+}
+if (params.has('dbg')) window.__drawerRects = drawerRects;
 
 /* ---------------------------------------------------------------- animation */
 let t0 = performance.now();
