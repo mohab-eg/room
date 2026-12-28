@@ -44,6 +44,7 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
 
   .scene img{display:block;position:absolute;top:0;left:0;width:100%;height:100%}
   .scene img.layer{object-fit:cover}
+  .scene canvas.fans{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
 
   .scene img.night{opacity:0;transition:opacity 2.6s ease}
   .scene img.night.on{opacity:1}
@@ -156,6 +157,7 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
   <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46" data-cmin="-0.115" data-cmax="0.095">
     <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
+    <canvas class="fans"></canvas>
     <div class="screen day"></div>
     <div class="screen night"></div>
     <div class="chairbox">
@@ -172,6 +174,7 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
   <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70" data-cmin="-0.075" data-cmax="0.055">
     <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
     <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
+    <canvas class="fans"></canvas>
     <div class="screen day"></div>
     <div class="screen night"></div>
     <div class="chairbox">
@@ -211,6 +214,121 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
   var scaleK = 1;
   var PX = {x:0, y:0, tx:0, ty:0, on:false};   // camera parallax state
 
+  // ---- the PC case fans: real blades that turn, drawn over the photo ----
+  // Geometry is in the photograph's own pixels, measured off the case in each photo:
+  // three front fans, each turning about its own hub, inside the ring the photo already has.
+  var FANS = {
+    sw: { iw:3344, ih:1882, list:[
+      {x:2571,y:785,rx:32,ry:42,hub:13,ph:0.0,sp:1.00},
+      {x:2571,y:866,rx:32,ry:42,hub:13,ph:2.1,sp:0.94},
+      {x:2571,y:946,rx:32,ry:42,hub:13,ph:4.0,sp:1.06}]},
+    st: { iw:1882, ih:3344, list:[
+      {x:1538,y:2074,rx:20,ry:33,hub:7,ph:0.4,sp:1.00},
+      {x:1541,y:2143,rx:20,ry:38,hub:7,ph:2.6,sp:0.92},
+      {x:1539,y:2225,rx:19,ry:31,hub:7,ph:4.4,sp:1.07}]}
+  };
+  var BLADES = 7;
+  var fanCanvas = null, fanCtx = null, fanCfg = null, fanAngle = 0, fanLast = 0, fanRaf = 0;
+
+  function fansSetup(){
+    fanCanvas = scene ? scene.querySelector('canvas.fans') : null;
+    fanCtx = fanCanvas ? fanCanvas.getContext('2d') : null;
+    fanCfg = scene ? FANS[scene.id] : null;
+    if(fanCanvas && fanCfg){
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var w = Math.max(1, Math.round(scene.clientWidth * dpr));
+      var h = Math.max(1, Math.round(scene.clientHeight * dpr));
+      if(fanCanvas.width !== w || fanCanvas.height !== h){ fanCanvas.width = w; fanCanvas.height = h; }
+    }
+    fansSchedule();
+  }
+
+  // The blades are the photograph's own blades: each fan's disc is cut out of the
+  // photo once, then turned about its hub. Nothing is invented, so the blades keep
+  // the photo's shape, shading and rim light, and that light travels with them.
+  var fanSprites = null;
+
+  function fanSprite(img, f, pad){
+    if(!img || !img.naturalWidth) return null;
+    var w = Math.ceil((f.rx + pad) * 2), h = Math.ceil((f.ry + pad) * 2);
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var g = c.getContext('2d');
+    g.drawImage(img, f.x - f.rx - pad, f.y - f.ry - pad, w, h, 0, 0, w, h);
+    return c;
+  }
+  function fansBuild(){
+    fanSprites = null;
+    if(!fanCfg || !scene){ fanSprites = []; return; }
+    var imgs = scene.querySelectorAll('img.layer');
+    var day = imgs[0], night = imgs[1];
+    var out = [];
+    for(var i = 0; i < fanCfg.list.length; i++){
+      var f = fanCfg.list[i];
+      out.push({ day: fanSprite(day, f, 1.5), night: fanSprite(night, f, 1.5) });
+    }
+    fanSprites = out;
+  }
+
+  var fanTry = 0;
+  function fansReady(){
+    if(!fanSprites) return false;
+    for(var i = 0; i < fanSprites.length; i++) if(!fanSprites[i].day && !fanSprites[i].night) return false;
+    return true;
+  }
+  function fansDraw(dt){
+    window.__fanFrames = (window.__fanFrames || 0) + 1;
+    if(!fanCanvas || !fanCtx || !fanCfg || !scene) return;
+    // the photo may still be decoding when the scene is first picked: keep trying until it is there
+    if(!fansReady() && (performance.now() - fanTry) > 200){ fanTry = performance.now(); fansBuild(); }
+    if(!fanSprites) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.round(scene.clientWidth * dpr));
+    var h = Math.max(1, Math.round(scene.clientHeight * dpr));
+    if(fanCanvas.width !== w || fanCanvas.height !== h){ fanCanvas.width = w; fanCanvas.height = h; }
+    var ctx = fanCtx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var k = Math.max(w / fanCfg.iw, h / fanCfg.ih);
+    var ox = (w - fanCfg.iw * k) / 2, oy = (h - fanCfg.ih * k) / 2;
+    ctx.setTransform(k, 0, 0, k, ox, oy);
+    fanAngle += dt; window.__fanAngle = fanAngle; window.__fanDt = dt;
+    var night = document.body.classList.contains('nightmode');
+    var list = fanCfg.list;
+    for(var i = 0; i < list.length; i++){
+      var f = list[i], sp = fanSprites[i];
+      var img = sp ? (night ? (sp.night || sp.day) : (sp.day || sp.night)) : null;
+      if(!img) continue;
+      var a = fanAngle * f.sp * 6.2832 + f.ph;
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.beginPath(); ctx.ellipse(0, 0, f.rx * 0.94, f.ry * 0.94, 0, 0, 6.2832); ctx.clip();
+      ctx.rotate(a);
+      ctx.drawImage(img, -(f.rx + 1.5), -(f.ry + 1.5), img.width, img.height);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.beginPath(); ctx.ellipse(0, 0, f.hub, f.hub * (f.ry / f.rx), 0, 0, 6.2832); ctx.clip();
+      ctx.drawImage(img, -(f.rx + 1.5), -(f.ry + 1.5), img.width, img.height);
+      ctx.restore();
+    }
+  }
+
+  function fansLoop(t){
+    fanRaf = 0;
+    var dt = fanLast ? Math.min(0.05, (t - fanLast) / 1000) : 0.016;
+    fanLast = t;
+    fansDraw(dt);
+    fansSchedule();
+  }
+  function fansSchedule(){
+    if(!fanRaf && !document.hidden && scene) fanRaf = requestAnimationFrame(fansLoop);
+  }
+  document.addEventListener('visibilitychange', function(){
+    fanLast = 0;
+    if(!document.hidden) fansSchedule();
+  });
+
   // ---- chair state: weight, inertia, no rubber-band ----
   var CH = {box:null, base:null, sh:null, grab:null,
             x:0, v:0, tx:0, min:0, max:0, rot:0, rv:0, roll:0,
@@ -244,6 +362,7 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
     clearTimeout(backTimer);
     back.classList.remove('on');
     chairSetup();
+    fansSetup();
     load(scene);
     fit();
   }
@@ -452,6 +571,11 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
       CH.x = CH.tx = Math.max(mn, Math.min(mx, CH.x));
     }
     if(zoomed && !moving) applyZoom();
+    if(fanCanvas && fanCfg){
+      var d2 = Math.min(window.devicePixelRatio || 1, 2);
+      fanCanvas.width = Math.max(1, Math.round(scene.clientWidth * d2));
+      fanCanvas.height = Math.max(1, Math.round(scene.clientHeight * d2));
+    }
   }
 
   // camera target: as if you sat down at the desk, the screen filling your view
