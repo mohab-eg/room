@@ -219,13 +219,13 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
   // three front fans, each turning about its own hub, inside the ring the photo already has.
   var FANS = {
     sw: { iw:3344, ih:1882, list:[
-      {x:2571,y:785,rx:32,ry:42,hub:13,ph:0.0,sp:1.00},
-      {x:2571,y:866,rx:32,ry:42,hub:13,ph:2.1,sp:0.94},
-      {x:2571,y:946,rx:32,ry:42,hub:13,ph:4.0,sp:1.06}]},
+      {x:2571.5,y:788,rx:34,ry:44,ox:27,oy:37,hub:15,ph:0.0,sp:1.00},
+      {x:2571.5,y:870,rx:34,ry:44,ox:27,oy:37,hub:15,ph:2.1,sp:0.94},
+      {x:2571.5,y:952,rx:34,ry:44,ox:27,oy:37,hub:15,ph:4.0,sp:1.06}]},
     st: { iw:1882, ih:3344, list:[
-      {x:1538,y:2074,rx:20,ry:33,hub:7,ph:0.4,sp:1.00},
-      {x:1541,y:2143,rx:20,ry:38,hub:7,ph:2.6,sp:0.92},
-      {x:1539,y:2225,rx:19,ry:31,hub:7,ph:4.4,sp:1.07}]}
+      {x:1571,y:2098,rx:18,ry:42,ox:13,oy:35,hub:10,ph:0.4,sp:1.00},
+      {x:1571,y:2180,rx:18,ry:42,ox:13,oy:35,hub:10,ph:2.6,sp:0.92},
+      {x:1571,y:2262,rx:18,ry:42,ox:13,oy:35,hub:10,ph:4.4,sp:1.07}]}
   };
   var BLADES = 7;
   var fanCanvas = null, fanCtx = null, fanCfg = null, fanAngle = 0, fanLast = 0, fanRaf = 0;
@@ -248,13 +248,15 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
   // the photo's shape, shading and rim light, and that light travels with them.
   var fanSprites = null;
 
-  function fanSprite(img, f, pad){
+  function fanSprite(img, f){
     if(!img || !img.naturalWidth) return null;
-    var w = Math.ceil((f.rx + pad) * 2), h = Math.ceil((f.ry + pad) * 2);
+    var S = Math.ceil(2 * Math.max(f.rx, f.ry) * 1.25);
     var c = document.createElement('canvas');
-    c.width = w; c.height = h;
+    c.width = S; c.height = S;
     var g = c.getContext('2d');
-    g.drawImage(img, f.x - f.rx - pad, f.y - f.ry - pad, w, h, 0, 0, w, h);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, f.x - S/2, f.y - S/2, S, S, 0, 0, S, S);
     return c;
   }
   function fansBuild(){
@@ -265,7 +267,7 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
     var out = [];
     for(var i = 0; i < fanCfg.list.length; i++){
       var f = fanCfg.list[i];
-      out.push({ day: fanSprite(day, f, 1.5), night: fanSprite(night, f, 1.5) });
+      out.push({ day: fanSprite(day, f), night: fanSprite(night, f) });
     }
     fanSprites = out;
   }
@@ -277,9 +279,7 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
     return true;
   }
   function fansDraw(dt){
-    window.__fanFrames = (window.__fanFrames || 0) + 1;
     if(!fanCanvas || !fanCtx || !fanCfg || !scene) return;
-    // the photo may still be decoding when the scene is first picked: keep trying until it is there
     if(!fansReady() && (performance.now() - fanTry) > 200){ fanTry = performance.now(); fansBuild(); }
     if(!fanSprites) return;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -292,24 +292,24 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
     var k = Math.max(w / fanCfg.iw, h / fanCfg.ih);
     var ox = (w - fanCfg.iw * k) / 2, oy = (h - fanCfg.ih * k) / 2;
     ctx.setTransform(k, 0, 0, k, ox, oy);
-    fanAngle += dt; window.__fanAngle = fanAngle; window.__fanDt = dt;
+    fanAngle += dt;
     var night = document.body.classList.contains('nightmode');
     var list = fanCfg.list;
     for(var i = 0; i < list.length; i++){
       var f = list[i], sp = fanSprites[i];
       var img = sp ? (night ? (sp.night || sp.day) : (sp.day || sp.night)) : null;
       if(!img) continue;
-      var a = fanAngle * f.sp * 6.2832 + f.ph;
+      var S = img.width, a = fanAngle * f.sp * 6.2832 + f.ph;
       ctx.save();
       ctx.translate(f.x, f.y);
-      ctx.beginPath(); ctx.ellipse(0, 0, f.rx * 0.94, f.ry * 0.94, 0, 0, 6.2832); ctx.clip();
+      ctx.beginPath(); ctx.ellipse(0, 0, f.ox, f.oy, 0, 0, 6.2832); ctx.clip();
       ctx.rotate(a);
-      ctx.drawImage(img, -(f.rx + 1.5), -(f.ry + 1.5), img.width, img.height);
+      ctx.drawImage(img, -S/2, -S/2, S, S);
       ctx.restore();
       ctx.save();
       ctx.translate(f.x, f.y);
       ctx.beginPath(); ctx.ellipse(0, 0, f.hub, f.hub * (f.ry / f.rx), 0, 0, 6.2832); ctx.clip();
-      ctx.drawImage(img, -(f.rx + 1.5), -(f.ry + 1.5), img.width, img.height);
+      ctx.drawImage(img, -S/2, -S/2, S, S);
       ctx.restore();
     }
   }
