@@ -1,1156 +1,650 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Room - projected 3D</title>
-<style>
-  html,body{margin:0;height:100%;background:#08070a;overflow:hidden}
-  /* band fit: the whole 16:9 room at the phone's full width, and the room's own
-     light, blurred and dropped into the dark palette, filling the rest of the
-     screen. No light letterbox bars and nothing stretched. */
-  #backdrop{position:fixed;inset:0;z-index:0;background-size:cover;background-position:center;
-    filter:blur(52px) brightness(.62) saturate(.95);transform:scale(1.25)}
-  #shade{position:fixed;inset:0;z-index:1;pointer-events:none;background:
-    radial-gradient(135% 72% at 50% 48%,rgba(8,7,10,0) 42%,rgba(8,7,10,.40) 76%,rgba(8,7,10,.88) 100%)}
-  .edge{position:fixed;left:0;right:0;height:26px;z-index:3;pointer-events:none;display:none}
-  canvas{display:block;position:absolute;left:0;top:0;z-index:2}
-</style>
-<script type="importmap">
-{ "imports": { "three": "./three.module.js" } }
+<script>
+/* the 3D room build is still here: open /room/?room=3d */
+if (new URLSearchParams(location.search).get('room') === '3d') location.replace('room3d.html');
 </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MOHAB">
+<meta name="theme-color" content="#07080a">
+<meta name="robots" content="noindex, nofollow">
+<title>MOHAB</title>
+<style>
+  :root{
+    --ink:#07080a;
+    --zoom-ms:3400ms;
+    --ease:cubic-bezier(.42,.02,.22,1);
+    --zoomout-ms:2400ms;
+    --zoomout-ease:cubic-bezier(.37,0,.63,1);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:var(--ink);overflow:hidden;
+    touch-action:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;overscroll-behavior:none;
+  }
+  #stage{position:fixed;inset:0;overflow:hidden;background:var(--ink);touch-action:none}
+
+  .scene{
+    position:absolute;top:0;left:0;
+    transform-origin:0 0;
+    will-change:transform;
+    transition:transform 700ms cubic-bezier(.33,.1,.25,1);
+  }
+  .scene.zooming{transition:transform var(--zoom-ms) var(--ease)}
+  .scene.zoomout{transition:transform var(--zoomout-ms) var(--zoomout-ease)}
+  .scene.instant{transition:none}
+  .scene.off{display:none}
+
+  .scene img{display:block;position:absolute;top:0;left:0;width:100%;height:100%}
+  .scene img.layer{object-fit:cover}
+
+  .scene img.night{opacity:0;transition:opacity 2.6s ease}
+  .scene img.night.on{opacity:1}
+
+  /* the monitor panel: his desktop, clipped to the screen in the photo */
+  .screen{
+    position:absolute;overflow:hidden;
+    opacity:0;transition:opacity .9s ease .35s;
+  }
+  .screen.on{opacity:1}
+  .screen::after{content:'';position:absolute;inset:0;pointer-events:none;
+    box-shadow:inset 0 0 9px 5px rgba(0,0,0,.8)}
+  .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
+
+  /* the chair: its own layer, cut out of the photo, dragged like a real chair */
+  .chairbox{
+    position:absolute;aspect-ratio:1/1;
+    pointer-events:none;will-change:transform;
+    transform-origin:51% 89%;
+    z-index:2;
+  }
+  .chairbox img{position:absolute;inset:0;width:100%;height:100%;
+    pointer-events:none;-webkit-user-drag:none;
+    filter:brightness(.94) contrast(1.07) saturate(.95)}
+  .chairbox img.cbase{clip-path:inset(74% 0 0 0);transform-origin:51% 89%;will-change:transform}
+  .chairbox img.cnight{opacity:0;transition:opacity 2.6s ease}
+  body.nightmode .chairbox img.cnight{opacity:1}
+  body.nightmode .chairbox img.cday{opacity:0}
+  .chairbox .cshadow{
+    position:absolute;left:17%;top:86.5%;width:66%;height:9.5%;
+    border-radius:50%;
+    background:radial-gradient(closest-side, rgba(0,0,0,.95), rgba(0,0,0,.72) 34%, rgba(0,0,0,.28) 64%, rgba(0,0,0,0) 100%);
+    filter:blur(3px);opacity:.8;will-change:transform,opacity;
+  }
+  .chairbox .cgrab{
+    position:absolute;inset:0;pointer-events:auto;cursor:grab;touch-action:none;
+    background:none;border:0;padding:0;
+  }
+  .chairbox.dragging .cgrab{cursor:grabbing}
+
+  .screen.night{display:none}
+  body.nightmode .screen.night{display:block}
+  body.nightmode .screen.day{display:none}
+
+  /* tap target over the monitor */
+  .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer;border-radius:6px}
+  .hit:focus-visible{outline:2px solid rgba(158,196,190,.55);outline-offset:4px}
+
+  /* wide (landscape) room */
+  #sw .screen{
+    left:40.521%;top:31.721%;width:17.105%;height:15.516%;
+  }
+  #sw .screen.night{
+    left:40.820%;top:31.509%;width:16.985%;height:15.356%;
+  }
+  #sw .chairbox{left:31.29%;top:39.70%;width:32.78%}
+  #sw .hit{left:39.5%;top:30.5%;width:19.5%;height:18%}
+
+  /* tall (portrait) room */
+  #st .screen{
+    left:34.697%;top:41.896%;width:28.480%;height:6.968%;
+  }
+  #st .screen.night{
+    left:36.398%;top:41.627%;width:25.292%;height:7.177%;
+  }
+  #st .chairbox{left:16.17%;top:48.40%;width:71.60%}
+  #st .hit{left:33%;top:40.3%;width:33%;height:11%}
+
+  #back{
+    position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));
+    transform:translateX(-50%) translateY(10px);
+    width:48px;height:48px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,14,16,.42);
+    -webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+    color:rgba(255,255,255,.82);
+    display:grid;place-items:center;cursor:pointer;
+    opacity:0;pointer-events:none;z-index:4;
+    transition:opacity 600ms ease, transform 600ms ease, background 200ms ease;
+  }
+  #back.on{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0)}
+  #back:active{background:rgba(12,14,16,.66)}
+  #back svg{display:block}
+
+  #vig{
+    position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;
+    transition:opacity 2400ms ease;
+    background:
+      radial-gradient(120% 88% at 50% 50%, rgba(0,0,0,0) 40%, rgba(0,0,0,.42) 74%, rgba(0,0,0,.78) 100%),
+      linear-gradient(to bottom, rgba(0,0,0,0) 52%, rgba(0,0,0,.55) 78%, rgba(0,0,0,.92) 100%);
+  }
+  #vig.on{opacity:1}
+
+  #veil{position:fixed;inset:0;background:var(--ink);pointer-events:none;transition:opacity 1.6s ease;z-index:5}
+  #veil.off{opacity:0}
+
+  #simdot{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;
+    border:1.5px solid rgba(255,255,255,.85);background:rgba(255,255,255,.22);
+    z-index:9;pointer-events:none;display:none}
+
+  @media (prefers-reduced-motion:reduce){
+    :root{--zoom-ms:600ms;--zoomout-ms:600ms}
+    .scene img.night,.screen,#veil{transition:none}
+  }
+</style>
+<style>.screen{background:none!important}.screen::after{display:none!important}</style>
 </head>
 <body>
-<script type="module">
-import * as THREE from 'three';
+<div id="stage">
+  <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46" data-cmin="-0.115" data-cmax="0.095">
+    <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
+    <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
+    <div class="screen day"></div>
+    <div class="screen night"></div>
+    <div class="chairbox">
+      <div class="cshadow"></div>
+      <img class="cday" data-src="chair-d.png" alt="" draggable="false">
+      <img class="cnight" data-src="chair-n.png" alt="" draggable="false">
+      <img class="cday cbase" data-src="chair-d.png" alt="" draggable="false">
+      <img class="cnight cbase" data-src="chair-n.png" alt="" draggable="false">
+      <button class="cgrab" aria-label="Move the chair"></button>
+    </div>
+    <button class="hit" aria-label="Look at the screen"></button>
+  </div>
 
-const params = new URLSearchParams(location.search);
-const FX_ON = !params.has('nofx');
-const NIGHT = params.has('night') || params.has('n');
-const SHOT = params.has('shot');
-/* how the 16:9 frame meets a non-16:9 screen.
-   'mid' (default, what he picked): the photo's full height, only the outer edges of
-   the sides trimmed, with the room's own light filling the rest of a phone screen.
-   'crop': the frame fills the screen and the sides are cut off.
-   'band': the whole frame at the screen's full width, with the room's own light
-   filling the rest of the screen, so nothing of the room is cut and nothing is
-   squashed. */
-const FIT = ['crop','band','mid','tall'].includes(params.get('fit')) ? params.get('fit') : 'mid';
-/* PHONE FIX. The room is authored for the photo's own 16:9 frame: every surface is
-   skinned by projecting the photo through the reference camera below. So the
-   reference frame stays FIXED at 1600x900 and the screen shows a CROP of it.
-   An aspect-driven camera (aspect = innerWidth/innerHeight) instead rebuilt the
-   whole room inside the phone's tall window, which squeezed the photograph into a
-   0.46 aspect: the monitor went portrait, the chair stretched, the desk narrowed.
-   Now the phone crops the centre of the approved frame and nothing is warped. */
-const REF_W = 1600, REF_H = 900, REF_ASPECT = REF_W / REF_H;
-// 'mid' keeps the full photo height and trims only the outer edges of the sides
-const BAND_ASPECT = FIT === 'mid' ? 1.35 : REF_ASPECT;
-let VW = SHOT ? (parseInt(params.get('sw')) || 1600) : innerWidth;
-let VH = SHOT ? (parseInt(params.get('sh')) || 900) : innerHeight;
-const W = VW, H = VH;
-// the visible window: the largest crop of the reference frame with the screen's aspect
-let cropW = REF_W, cropH = REF_H, cropX = 0, cropY = 0;
-// in band mode the canvas is the 16:9 band itself, centred in the screen
-let bandH = 0, bandY = 0;
-const bandOn = () => (FIT === 'band' || FIT === 'mid') && VW / VH < BAND_ASPECT;   // only where the screen is taller than the band
-function layoutBand() {
-  if (!bandOn()) { bandH = VH; bandY = 0; return; }
-  bandH = Math.round(VW / BAND_ASPECT);
-  bandY = Math.round((VH - bandH) / 2);
-}
-layoutBand();
+  <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70" data-cmin="-0.075" data-cmax="0.055">
+    <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
+    <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
+    <div class="screen day"></div>
+    <div class="screen night"></div>
+    <div class="chairbox">
+      <div class="cshadow"></div>
+      <img class="cday" data-src="chair-pd.png" alt="" draggable="false">
+      <img class="cnight" data-src="chair-pn.png" alt="" draggable="false">
+      <img class="cday cbase" data-src="chair-pd.png" alt="" draggable="false">
+      <img class="cnight cbase" data-src="chair-pn.png" alt="" draggable="false">
+      <button class="cgrab" aria-label="Move the chair"></button>
+    </div>
+    <button class="hit" aria-label="Look at the screen"></button>
+  </div>
+</div>
+<button id="back" aria-label="Back to the room">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+</button>
+<div id="vig"></div>
+<div id="veil"></div>
+<div id="simdot"></div>
 
-/* --------------------------------------------------------------- renderer */
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT });
-renderer.setPixelRatio(SHOT ? 1 : Math.min(devicePixelRatio, bandOn() ? 3 : 2));
-renderer.setSize(VW, bandOn() ? bandH : VH);
-if (bandOn()) renderer.domElement.style.top = bandY + 'px';
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-// ACES filmic curve on every authored surface; the photo keeps its own pixels
-// because every skinned material is created with toneMapped:false
-renderer.toneMapping = params.has('nofx') ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-document.body.appendChild(renderer.domElement);
+<script>
+(function(){
+  var stage = document.getElementById('stage');
+  var vig = document.getElementById('vig');
+  var back = document.getElementById('back');
+  var backTimer = null;
+  var veil = document.getElementById('veil');
+  var wide = document.getElementById('sw');
+  var tall = document.getElementById('st');
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var Q = new URLSearchParams(location.search);
+  var SIM = Q.has('sim') || Q.has('simrun');
 
-if (bandOn()) {
-  const bd = document.createElement('div');
-  bd.id = 'backdrop';
-  bd.style.backgroundImage = "url('" + (NIGHT ? 'room-night.jpg' : 'room-day.jpg') + "')";
-  const sh = document.createElement('div'); sh.id = 'shade';
-  const eTop = document.createElement('div'), eBot = document.createElement('div');
-  eTop.className = eBot.className = 'edge';
-  eTop.style.top = bandY + 'px';
-  eTop.style.background = 'linear-gradient(to bottom,rgba(8,7,10,.62),rgba(8,7,10,0))';
-  eBot.style.top = (bandY + bandH - 26) + 'px';
-  eBot.style.background = 'linear-gradient(to top,rgba(8,7,10,.62),rgba(8,7,10,0))';
-  eTop.style.display = eBot.style.display = 'block';
-  document.body.insertBefore(bd, renderer.domElement);
-  document.body.insertBefore(sh, renderer.domElement);
-  document.body.insertBefore(eTop, renderer.domElement);
-  document.body.insertBefore(eBot, renderer.domElement);
-}
+  var scene = null, screenEl = null, dayEl = null, nightEl = null;
+  var AR = 1.7770, minVis = 0.46;
+  var zoomed = false;
+  var scaleK = 1;
+  var PX = {x:0, y:0, tx:0, ty:0, on:false};   // camera parallax state
 
-const scene = new THREE.Scene();
-// fx handles that the animation loop needs to reach
-let fxMotes = { mesh: null, seeds: null };
+  // ---- chair state: weight, inertia, no rubber-band ----
+  var CH = {box:null, base:null, sh:null, grab:null,
+            x:0, v:0, tx:0, min:0, max:0, rot:0, rv:0, roll:0,
+            drag:false, pid:null, sx:0, stx:0};
+  var sim = null;
 
-/* ----------------------------------------------------------------- camera */
-/* The default view is the approved photo's view. Every surface is skinned by
-   projecting the photo through THIS camera, so at rest the render reproduces
-   the photograph; moving the camera reveals real geometry and real parallax. */
-const CAM0 = new THREE.Vector3(0, 1.32, 3.30);
-// LEVEL camera: no pitch, no roll, so every world-vertical edge projects to a
-// vertical screen line at any x. The framing the pitched camera used to give is
-// restored by a vertical lens shift below, not by tilting the camera.
-const TGT0 = new THREE.Vector3(0, 1.32, -1.90);
-const FOV = 40;
-// vertical shift in pixels, equal to what the old 2.86 deg pitch moved the image by
-const VSHIFT = (REF_H / 2) * (0.26 / 5.20) / Math.tan(FOV * Math.PI / 360);
-function layoutCrop() {
-  if (bandOn()) {
-    if (FIT === 'mid') {   // full height, the sides trimmed to the band's aspect
-      cropH = REF_H; cropW = REF_H * BAND_ASPECT; cropX = (REF_W - cropW) / 2; cropY = VSHIFT;
-    } else {               // the whole frame, untouched: the band is already 16:9
-      cropW = REF_W; cropH = REF_H; cropX = 0; cropY = VSHIFT;
+  function load(sc){
+    [].forEach.call(sc.querySelectorAll('img[data-src]'), function(im){
+      if(!im.getAttribute('src')) im.setAttribute('src', im.getAttribute('data-src'));
+    });
+  }
+
+  function pick(){
+    var wantTall = window.innerHeight > window.innerWidth * 1.05;
+    var next = wantTall ? tall : wide;
+    if(next === scene) return;
+    wide.classList.toggle('off', next !== wide);
+    tall.classList.toggle('off', next !== tall);
+    scene = next;
+    screenEl = scene.querySelector('.screen');
+    var imgs = scene.querySelectorAll('img.layer');
+    dayEl = imgs[0]; nightEl = imgs[1];
+    AR = parseFloat(scene.getAttribute('data-ar'));
+    minVis = parseFloat(scene.getAttribute('data-minvis'));
+    zoomed = false;
+    scaleK = 1;
+    scene.classList.remove('zooming');
+    scene.classList.remove('zoomout');
+    scene.style.transform = 'translate3d(0,0,0) scale(1)';
+    vig.classList.remove('on');
+    clearTimeout(backTimer);
+    back.classList.remove('on');
+    chairSetup();
+    load(scene);
+    fit();
+  }
+
+  function chairSetup(){
+    var box = scene.querySelector('.chairbox');
+    CH.box = box;
+    CH.base = box.querySelector('.cbase');
+    CH.sh = box.querySelector('.cshadow');
+    CH.grab = box.querySelector('.cgrab');
+    maskFor(box.querySelector('img.cday'));
+    CH.x = CH.tx = 0;
+    bindChair();
+  }
+
+  // the chair PNG is mostly empty air: only the pixels that belong to the chair may be grabbed
+  var maskCache = {}, mask = null, maskW = 0, maskH = 0;
+  function maskFor(img){
+    mask = null; maskW = maskH = 0;
+    if(!img) return;
+    var src = img.getAttribute('src') || img.getAttribute('data-src') || '';
+    if(!src) return;
+    if(maskCache[src]){ mask = maskCache[src].a; maskW = maskCache[src].w; maskH = maskCache[src].h; return; }
+    function build(){
+      try{
+        var MW = 240, MH = 240;
+        var c = document.createElement('canvas'); c.width = MW; c.height = MH;
+        var x = c.getContext('2d');
+        x.clearRect(0,0,MW,MH);
+        x.drawImage(img, 0, 0, MW, MH);
+        var d = x.getImageData(0,0,MW,MH).data;
+        var a = new Uint8Array(MW*MH);
+        for(var i=0, j=3; i<a.length; i++, j+=4) a[i] = d[j];
+        maskCache[src] = {a:a, w:MW, h:MH};
+        if(CH.box && CH.box.querySelector('img.cday') === img){ mask = a; maskW = MW; maskH = MH; }
+      }catch(err){}
     }
-    return;
+    if(img.complete && img.naturalWidth) build();
+    else img.addEventListener('load', build, {once:true});
   }
-  const a = VW / VH;
-  if (FIT === 'tall') {   // full photo width, and the real room continues above and below it
-    cropW = REF_W; cropH = REF_W / a; cropX = 0; cropY = VSHIFT;
-    return;
-  }
-  if (a > REF_ASPECT) { cropW = REF_W; cropH = REF_W / a; }
-  else { cropH = REF_H; cropW = REF_H * a; }
-  cropX = (REF_W - cropW) / 2;
-  cropY = (REF_H - cropH) / 2 + VSHIFT;   // same vertical lens shift as the approved view
-}
-const camera = new THREE.PerspectiveCamera(FOV, REF_ASPECT, 0.05, 60);
-camera.position.copy(CAM0);
-camera.lookAt(TGT0);
-layoutCrop();
-camera.setViewOffset(REF_W, REF_H, cropX, cropY, cropW, cropH);
-// the skinning camera never moves and never re-aspects: every surface keeps the
-// photo pixels it was given, on every screen shape
-const photoCam = camera.clone();
-photoCam.position.copy(CAM0);
-photoCam.lookAt(TGT0);
-photoCam.setViewOffset(REF_W, REF_H, 0, VSHIFT, REF_W, REF_H);
-photoCam.updateMatrixWorld(true);
-
-/* ------------------------------------------------------------------ photo */
-const loader = new THREE.TextureLoader();
-const photo = loader.load(NIGHT ? 'room-night.jpg' : 'room-day.jpg', () => {
-  photo.colorSpace = THREE.SRGBColorSpace;
-  photo.needsUpdate = true;
-  build();
-  if (!SHOT && FX_ON && params.has('mb')) buildMotionBlur();
-});
-photo.colorSpace = THREE.SRGBColorSpace;
-photo.wrapS = photo.wrapT = THREE.ClampToEdgeWrapping;
-
-// the approved room image itself carries the chair; day-wide.jpg above is the same
-// room without it (and with the wallpaper on the monitor), so the chair is skinned
-// from this one through the same projection camera
-const photoChair = loader.load(NIGHT ? 'chair-night.jpg' : 'chair-day.jpg', () => {
-  photoChair.colorSpace = THREE.SRGBColorSpace;
-  photoChair.needsUpdate = true;
-});
-photoChair.colorSpace = THREE.SRGBColorSpace;
-photoChair.wrapS = photoChair.wrapT = THREE.ClampToEdgeWrapping;
-
-/* ------------------------------------------------------- projection skinning */
-const projMat = new THREE.Matrix4();
-function projectUVs(root) {
-  photoCam.updateMatrixWorld(true);
-  photoCam.updateProjectionMatrix();
-  projMat.multiplyMatrices(photoCam.projectionMatrix, photoCam.matrixWorldInverse);
-  root.updateMatrixWorld(true);
-  root.traverse(o => {
-    if (!o.isMesh || !o.userData.proj) return;
-    const g = o.geometry;
-    const pos = g.attributes.position;
-    const uv = new Float32Array(pos.count * 2);
-    const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).applyMatrix4(projMat);
-      uv[i * 2] = v.x * 0.5 + 0.5;
-      uv[i * 2 + 1] = v.y * 0.5 + 0.5;
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  });
-}
-
-/* --------------------------------------------------- photo-anchored geometry */
-/* A point on the plane z = zw whose projection through the skinning camera is
-   exactly the photo pixel (px,py). Used to place a surface where the photo has
-   the thing it shows, whatever the modelled geometry would put there. */
-const _pv = new THREE.Vector3();
-function photoPoint(px, py, zw, IW = 3344, IH = 1882) {
-  const xn = (px / IW) * 2 - 1, yn = 1 - (py / IH) * 2;
-  _pv.set(xn, yn, 0.5).unproject(photoCam).sub(photoCam.position).normalize();
-  const t = (zw - photoCam.position.z) / _pv.z;
-  return photoCam.position.clone().addScaledVector(_pv, t);
-}
-// quad standing on z = zw that shows the photo rect (x0,y0)-(x1,y1) in the
-// photo's own place and at the photo's own scale
-function photoQuad(x0, y0, x1, y1, zw, mat, IW = 3344, IH = 1882) {
-  const c = [photoPoint(x0, y0, zw, IW, IH), photoPoint(x1, y0, zw, IW, IH),
-             photoPoint(x1, y1, zw, IW, IH), photoPoint(x0, y1, zw, IW, IH)];
-  const pos = new Float32Array(12);
-  c.forEach((p, i) => { pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z; });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
-    x0 / IW, 1 - y0 / IH, x1 / IW, 1 - y0 / IH,
-    x1 / IW, 1 - y1 / IH, x0 / IW, 1 - y1 / IH]), 2));
-  g.setIndex([0, 3, 2, 0, 2, 1]);   // counter-clockwise seen from +z, so it faces the room
-  g.computeBoundingBox();
-  const m = new THREE.Mesh(g, mat);
-  m.userData.proj = false;
-  m.castShadow = m.receiveShadow = true;
-  return m;
-}
-
-
-// like photoQuad, but the bottom edge drops to the model's floor (y = 0) while the
-// texture stays the photo's own band, so the pedestal's lower front is real wood all
-// the way down instead of a stretched or flat panel
-function photoQuadFloor(x0, y0, x1, y1, zw, mat, IW = 3344, IH = 1882) {
-  const a = photoPoint(x0, y0, zw, IW, IH), b = photoPoint(x1, y0, zw, IW, IH);
-  const pos = new Float32Array([a.x, a.y, zw, b.x, b.y, zw, b.x, 0, zw, a.x, 0, zw]);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
-    x0 / IW, 1 - y0 / IH, x1 / IW, 1 - y0 / IH,
-    x1 / IW, 1 - y1 / IH, x0 / IW, 1 - y1 / IH]), 2));
-  g.setIndex([0, 3, 2, 0, 2, 1]);
-  g.computeBoundingBox();
-  const m = new THREE.Mesh(g, mat);
-  m.userData.proj = false;
-  m.castShadow = m.receiveShadow = true;
-  return m;
-}
-
-
-// photoQuad with the geometry and the sampled photo region given separately:
-// used to draw a patch of the photo in one place while sampling it from another
-function photoQuadUV(gx0, gy0, gx1, gy1, ux0, uy0, ux1, uy1, zw, mat, IW = 3344, IH = 1882) {
-  const c = [photoPoint(gx0, gy0, zw, IW, IH), photoPoint(gx1, gy0, zw, IW, IH),
-             photoPoint(gx1, gy1, zw, IW, IH), photoPoint(gx0, gy1, zw, IW, IH)];
-  const pos = new Float32Array(12);
-  c.forEach((p, i) => { pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z; });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
-    ux0 / IW, 1 - uy0 / IH, ux1 / IW, 1 - uy0 / IH,
-    ux1 / IW, 1 - uy1 / IH, ux0 / IW, 1 - uy1 / IH]), 2));
-  g.setIndex([0, 3, 2, 0, 2, 1]);
-  g.computeBoundingBox();
-  const m = new THREE.Mesh(g, mat);
-  m.userData.proj = false;
-  m.castShadow = m.receiveShadow = true;
-  return m;
-}
-
-/* ------------------------------------------------------------------ helpers */
-// authored walnut, tuned to the tone of the desk in the approved photo
-function walnut(repeat = 1, base = [58, 40, 26]) {
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const g = c.getContext('2d');
-  g.fillStyle = 'rgb(' + base[0] + ',' + base[1] + ',' + base[2] + ')';
-  g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 260; i++) {
-    const y = Math.random() * 512;
-    const w = 0.7 + Math.random() * 2.4;
-    const a = 0.04 + Math.random() * 0.14;
-    g.strokeStyle = 'rgba(18,10,5,' + a + ')';
-    g.lineWidth = w;
-    g.beginPath();
-    g.moveTo(0, y);
-    let x = 0;
-    while (x < 512) {
-      x += 30 + Math.random() * 70;
-      g.lineTo(x, y + (Math.random() - 0.5) * 5);
-    }
-    g.stroke();
-  }
-  for (let i = 0; i < 90; i++) {
-    const y = Math.random() * 512;
-    g.strokeStyle = 'rgba(150,110,72,' + (0.03 + Math.random() * 0.07) + ')';
-    g.lineWidth = 0.8 + Math.random() * 1.6;
-    g.beginPath(); g.moveTo(0, y); g.lineTo(512, y + (Math.random() - 0.5) * 8); g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(repeat, repeat);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-// photo pixel rect (x0,y0)-(x1,y1) of a 3344x1882 image onto a plane's corners
-function rectUV(mesh, x0, y0, x1, y1, IW = 3344, IH = 1882) {
-  const u0 = x0 / IW, u1 = x1 / IW, v0 = 1 - y0 / IH, v1 = 1 - y1 / IH;
-  const g = mesh.geometry;
-  const uv = g.attributes.uv;
-  // PlaneGeometry uv order: (0,1) (1,1) (0,0) (1,0)
-  uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0);
-  uv.needsUpdate = true;
-  mesh.userData.proj = false;
-  return mesh;
-}
-const photoMat = () => new THREE.MeshBasicMaterial({ map: photo, toneMapped: false });
-const skinMat = () => { const m = photoMat(); m.userData.skin = true; return m; };
-
-function box(w, h, d, x, y, z, mat, proj = true) {
-  const g = new THREE.BoxGeometry(w, h, d);
-  const m = new THREE.Mesh(g, mat);
-  m.position.set(x, y, z);
-  m.userData.proj = proj;
-  m.castShadow = m.receiveShadow = true;
-  scene.add(m);
-  return m;
-}
-function plane(w, h, x, y, z, rx, mat, proj = true) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-  m.position.set(x, y, z);
-  if (rx) m.rotation.x = rx;
-  m.userData.proj = proj;
-  m.receiveShadow = true;
-  scene.add(m);
-  return m;
-}
-
-
-/* ------------------------------------------------------------- motion blur
-   The camera drifts, so a short temporal blend of the last frames smears only
-   what moved. Two extra passes, no velocity buffer: a phone cannot afford a
-   per-pixel velocity target at 60fps, but it can afford this. Off by default;
-   `&mb=1` turns it on. */
-let mb = null;
-function buildMotionBlur() {
-  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const mk = () => new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
-  const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
-  const fs = `uniform sampler2D tScene; uniform sampler2D tAccum; uniform float amt; varying vec2 vUv;
-    void main(){ vec4 a = texture2D(tScene, vUv); vec4 b = texture2D(tAccum, vUv);
-      gl_FragColor = vec4(mix(a.rgb, b.rgb, amt), 1.0); }`;
-  const fsCopy = `uniform sampler2D tAccum; varying vec2 vUv;
-    void main(){ gl_FragColor = vec4(texture2D(tAccum, vUv).rgb, 1.0);
-      #include <colorspace_fragment>
-    }`;
-  const geo = new THREE.PlaneGeometry(2, 2);
-  mb = {
-    scene: mk(), accum: mk(),
-    mat: new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, tAccum: { value: null }, amt: { value: 0 } },
-      vertexShader: vs, fragmentShader: fs, depthTest: false, depthWrite: false }),
-    copy: new THREE.ShaderMaterial({ uniforms: { tAccum: { value: null } },
-      vertexShader: vs, fragmentShader: fsCopy, depthTest: false, depthWrite: false }),
-    quad: new THREE.Mesh(geo, null),
-    cam: new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1),
-    warm: 0,
-  };
-  mb.quadScene = new THREE.Scene();
-  mb.quadScene.add(mb.quad);
-}
-
-/* ------------------------------------------------------------------- build */
-const dark = new THREE.MeshStandardMaterial({ color: 0x1a120d, roughness: 0.82, metalness: 0 });
-const darkBody = new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 0.86, metalness: 0 });
-
-let root, drawers = [], deskGroup, chairMesh = null;
-
-// module scope: tick() calls this every frame, so it cannot live inside build()
-function shadeDrawers() {
-  for (const g of drawers) {
-    const travel = Math.abs(g.userData.openZ) || 1;
-    const f = Math.min(1, Math.abs(g.position.z) / travel);
-    if (g.userData.sideMat) g.userData.sideMat.color.setScalar(0.10 + 0.90 * f);
-  }
-}
-
-function build() {
-  root = new THREE.Group();
-  scene.add(root);
-
-  /* room shell ------------------------------------------------------------ */
-  const WALL_Z = -1.90, ROOM_H = 2.46, SIDE = 2.02;
-  const WX0 = -1.34, WX1 = 1.34, WY0 = 0.98, WY1 = 2.46;   // sill sits above the desk top
-
-  // floor: authored planks, not a projection - the photo has no pixels for the
-  // floor area it would have to cover once the view moves
-  const floorMat = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.0, color: 0xffffff });
-  const FLOOR_W = 7.5, FLOOR_D = 6.4, FLOOR_Z = 0.9;
-  {
-    const W = 2048, H = 1752;
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    g.fillStyle = '#3d2b1c'; g.fillRect(0, 0, W, H);
-    const plankW = Math.round(W * 0.19 / FLOOR_W);
-    for (let px = 0; px < W; px += plankW) {
-      const tone = 0.82 + Math.random() * 0.36;
-      g.fillStyle = 'rgb(' + Math.round(74 * tone) + ',' + Math.round(52 * tone) + ',' + Math.round(33 * tone) + ')';
-      g.fillRect(px, 0, plankW, H);
-      for (let i = 0; i < 120; i++) {
-        const x = px + 4 + Math.random() * (plankW - 8);
-        g.strokeStyle = 'rgba(24,14,7,' + (0.05 + Math.random() * 0.13) + ')';
-        g.lineWidth = 0.6 + Math.random() * 1.8;
-        g.beginPath();
-        let y = 0; g.moveTo(x, 0);
-        while (y < H) { y += 60 + Math.random() * 140; g.lineTo(x + (Math.random() - 0.5) * 9, y); }
-        g.stroke();
-      }
-      g.fillStyle = 'rgba(12,7,4,0.8)'; g.fillRect(px, 0, 2, H);
-      for (let y = Math.random() * 500; y < H; y += 700 + Math.random() * 400) {
-        g.fillStyle = 'rgba(10,6,3,0.75)'; g.fillRect(px, y, plankW, 2);
+  function onChair(cx, cy){
+    if(!mask) return true;                     // mask not ready: keep the old behaviour
+    var r = CH.box.getBoundingClientRect();
+    if(!r.width || !r.height) return true;
+    var u = (cx - r.left)/r.width, v = (cy - r.top)/r.height;
+    if(u < 0 || u > 1 || v < 0 || v > 1) return false;
+    var mx = Math.round(u*(maskW-1)), my = Math.round(v*(maskH-1));
+    if(mask[my*maskW+mx] > 40) return true;
+    for(var dy=-1; dy<=1; dy++){               // one pixel of slack, so the edge still grabs
+      for(var dx=-1; dx<=1; dx++){
+        var nx = mx+dx, ny = my+dy;
+        if(nx<0 || ny<0 || nx>=maskW || ny>=maskH) continue;
+        if(mask[ny*maskW+nx] > 96) return true;
       }
     }
+    return false;
+  }
 
-    const RX0 = 0.145, RX1 = 0.855;
-    const RZ_FAR = -0.70, RZ_NEAR = 3.70;
-    const vOf = (z) => (FLOOR_Z + FLOOR_D / 2 - z) / FLOOR_D;
-    const rx0 = RX0 * W, rx1 = RX1 * W;
-    const ry0 = (1 - vOf(RZ_FAR)) * H, ry1 = (1 - vOf(RZ_NEAR)) * H;
-    const rw = rx1 - rx0, rh = ry1 - ry0;
-    const rc = document.createElement('canvas'); rc.width = Math.round(rw); rc.height = Math.round(rh);
-    const rg = rc.getContext('2d');
-    rg.fillStyle = '#232b35'; rg.fillRect(0, 0, rc.width, rc.height);
-    for (let i = 0; i < 190000; i++) {
-      const b = 0.45 + Math.random() * 0.95;
-      rg.fillStyle = 'rgba(' + Math.round(27 * b) + ',' + Math.round(35 * b) + ',' + Math.round(48 * b) + ',0.6)';
-      rg.fillRect(Math.random() * rc.width, Math.random() * rc.height, 1.2 + Math.random() * 1.8, 2.0 + Math.random() * 4.5);
+  function bindChair(){
+    var g = CH.grab;
+    if(!g || g.dataset.bound) return;
+    g.dataset.bound = '1';
+    g.addEventListener('pointerdown', function(e){
+      if(e.button && e.button !== 0) return;
+      if(!onChair(e.clientX, e.clientY)) return;   // pressed the air beside the chair, not the chair
+      CH.drag = true; CH.pid = e.pointerId;
+      CH.sx = e.clientX; CH.stx = CH.tx;
+      CH.box.classList.add('dragging');
+      schedule();
+      try{ g.setPointerCapture(e.pointerId); }catch(err){}
+      e.preventDefault(); e.stopPropagation();
+    });
+    g.addEventListener('pointermove', function(e){
+      if(!CH.drag || e.pointerId !== CH.pid) return;
+      var dx = (e.clientX - CH.sx) / (scaleK || 1);
+      CH.tx = Math.max(CH.min, Math.min(CH.max, CH.stx + dx));
+      simDot(e.clientX, e.clientY);
+      schedule();
+      e.preventDefault();
+    });
+    function end(e){
+      if(!CH.drag || (e && e.pointerId !== CH.pid)) return;
+      schedule();
+      CH.drag = false; CH.pid = null;
+      CH.box.classList.remove('dragging');
+      if(e) e.preventDefault();
     }
-    for (let i = 0; i < 16000; i++) {
-      rg.fillStyle = 'rgba(8,11,16,' + (0.10 + Math.random() * 0.24) + ')';
-      rg.fillRect(Math.random() * rc.width, Math.random() * rc.height, 2 + Math.random() * 7, 2 + Math.random() * 6);
-    }
-    rg.globalCompositeOperation = 'destination-in';
-    rg.filter = 'blur(26px)';
-    rg.fillStyle = '#000';
-    rg.fillRect(10, 14, rc.width - 20, rc.height - 28);
-    rg.filter = 'none';
-    rg.globalCompositeOperation = 'source-over';
-    g.drawImage(rc, rx0, ry0);
-
-    const ft = new THREE.CanvasTexture(c);
-    ft.colorSpace = THREE.SRGBColorSpace;
-    ft.anisotropy = 8;
-    floorMat.map = ft;
-  }
-  {
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_W, FLOOR_D), floorMat);
-    fl.rotation.x = -Math.PI / 2;
-    fl.position.set(0, 0, FLOOR_Z);
-    fl.receiveShadow = true;
-    scene.add(fl);
+    g.addEventListener('pointerup', end);
+    g.addEventListener('pointercancel', end);
+    g.addEventListener('lostpointercapture', end);
+    // a tap on the chair is not a tap on the screen
+    g.addEventListener('click', function(e){
+      if(onChair(e.clientX, e.clientY)){ e.stopPropagation(); e.preventDefault(); return; }
+      g.style.pointerEvents = 'none';
+      var under = document.elementFromPoint(e.clientX, e.clientY);
+      g.style.pointerEvents = '';
+      if(under && under.closest && under.closest('.hit')) under.click();
+    });
   }
 
-  // back wall built from slabs so the window is a real opening
-  const slab = (w, h, x, y) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.10), skinMat());
-    m.position.set(x, y, WALL_Z);
-    m.userData.proj = true;
-    scene.add(m);
-    return m;
-  };
-  // the wall's photo skin stops where the shelving ends. Below that the photo has
-  // floor pixels, and floor pixels drawn on a vertical surface are exactly what
-  // reads as a pasted patch on the floor. Under the cut is an authored dark base.
-  const WALL_BASE = photoPoint(800, 1455, WALL_Z + 0.05).y;   // photo row of the shelf base
-  {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(12, WALL_BASE + 1.2, 0.10),
-      new THREE.MeshStandardMaterial({ color: 0x14100e, roughness: 1.0, metalness: 0 }));
-    m.position.set(0, (WALL_BASE - 1.2) / 2, WALL_Z);
-    scene.add(m);
-  }
-  slab(12, 1.2, 0, WY1 + 0.6); // above the window
-  slab(6, WY1 - WALL_BASE, -WX0 - 3, (WY1 + WALL_BASE) / 2); // left pier, skin stops at the shelf base
-  slab(6, WY1 - WALL_BASE, WX1 + 3, (WY1 + WALL_BASE) / 2); // right pier
-
-  /* window bay -------------------------------------------------------------
-     the posts are painted into the photo, so they lean with the lens that made
-     it. Each one is now modelled as a straight vertical bar: a patch of the
-     surrounding garden covers the painted post, then the bar is drawn over it,
-     so no painted slanted edge survives. */
-  {
-    const PX = 3344 / 1600, PY = 1882 / 900;        // frame -> photo
-    const TOP = 120, BOT = 1470;                     // photo rows: window head to sill
-    const POSTS = [
-      { x: 545, w: 15, from: 1 },
-      { x: 789, w: 17, from: 1 },
-      { x: 990, w: 15, from: 1 },
-      { x: 1228, w: 19, from: -1 },
-    ];
-    for (const p of POSTS) {
-      const c = p.x * PX, hw = (p.w * PX) / 2;
-      const m = 14 * PX;                             // margin that hides the painted edge
-      const sh = 130 * PX * p.from;                  // garden sampled from beside the post
-      const bx0 = photoPoint(c - hw - 1.5, 900, -1.838).x, bx1 = photoPoint(c + hw + 1.5, 900, -1.838).x;
-      const by0 = photoPoint(c, TOP, -1.838).y, by1 = photoPoint(c, BOT, -1.838).y;
-      const barMat = params.has('bars') ? new THREE.MeshBasicMaterial({ color: 0xff00ff }) : skinMat();
-      const bar = box(Math.abs(bx1 - bx0), Math.abs(by0 - by1), 0.008,
-                      (bx0 + bx1) / 2, (by0 + by1) / 2, -1.838, barMat);
-      bar.name = 'baypost';
-    }
+  function simDot(x,y){
+    var d = document.getElementById('simdot');
+    if(!d || !Q.has('dot')) return;
+    d.style.display = 'block';
+    d.style.left = x+'px'; d.style.top = y+'px';
   }
 
-  /* painted verticals on the piers ------------------------------------------
-     the shelf uprights are painted into the photo, so they lean with the lens
-     that made it. Each is re-drawn as a straight vertical board on the wall
-     plane: the geometry comes from a single photo row, so its edges are vertical
-     by construction, and its face is sampled from the middle of the painted
-     board. The board is cut wide enough to cover the painted original at every
-     row, so no leaning painted edge survives outside it. */
-  {
-    const SZ = -1.845;
-    const straightStrip = (gx0, gx1, gy0, gy1, ux0, ux1, dbg, uy0, uy1) => {
-      if (uy0 === undefined) { uy0 = gy0; uy1 = gy1; }
-      const ymid = (gy0 + gy1) / 2;
-      const xa = photoPoint(gx0, ymid, SZ).x, xb = photoPoint(gx1, ymid, SZ).x;
-      const ya = photoPoint((gx0 + gx1) / 2, gy0, SZ).y, yb = photoPoint((gx0 + gx1) / 2, gy1, SZ).y;
-      const IW = 3344, IH = 1882;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
-        xa, ya, SZ, xb, ya, SZ, xb, yb, SZ, xa, yb, SZ]), 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
-        ux0 / IW, 1 - uy0 / IH, ux1 / IW, 1 - uy0 / IH,
-        ux1 / IW, 1 - uy1 / IH, ux0 / IW, 1 - uy1 / IH]), 2));
-      g.setIndex([0, 3, 2, 0, 2, 1]);
-      g.computeBoundingBox();
-      const mat = dbg ? new THREE.MeshBasicMaterial({ color: (typeof dbg === 'string') ? parseInt(dbg, 16) : 0x00ffcc }) : photoMat();
-      const m = new THREE.Mesh(g, mat);
-      m.userData.proj = false;
-      scene.add(m);
-      return m;
-    };
-    // right shelf: left upright (painted edge leans 10 photo px)
-    straightStrip(2964, 3036, 150, 1290, 2974, 3026, params.has('bars'));   // right shelf: left upright
-    const FB = params.has('bars') ? 'ff00ff' : false;   // frames get their own debug colour
-    // picture frames: a straight rectangular border over the painted one, so the
-    // frame reads square while the painting inside keeps the photo's pixels
-    // Each frame's two side borders, drawn straight and vertical over the painted
-    // ones. Their horizontal borders stay as painted: on the receding side walls
-    // their slant is the photo's own perspective, not a defect.
-    const frameSides = (L, R, y0, y1) => {
-      const dbg = params.has('bars');
-      straightStrip(L[0], L[1], y0, y1, (L[0] + L[1]) / 2 - 3, (L[0] + L[1]) / 2 + 3, dbg, y0, y1);
-      straightStrip(R[0], R[1], y0, y1, (R[0] + R[1]) / 2 - 3, (R[0] + R[1]) / 2 + 3, dbg, y0, y1);
-    };
-    // the strips start and end inside the painted horizontal borders, whose
-    // colour they share, so the seam at each corner is invisible
-    straightStrip(528, 546, 50, 556, 534, 540, FB, 50, 556);   // tall frame, left
-    straightStrip(636, 658, 88, 556, 644, 650, FB, 88, 556);   // tall frame, right
-    straightStrip(542, 556, 566, 872, 546, 552, FB, 566, 872); // lower frame, left
-    straightStrip(644, 664, 566, 872, 650, 656, FB, 566, 872); // lower frame, right
-    straightStrip(2735, 2753, 149, 646, 2741, 2747, FB, 149, 646); // right frame, left
-    straightStrip(2875, 2893, 149, 646, 2881, 2887, FB, 149, 646); // right frame, right
-    straightStrip(2834, 2874, 872, 1340, 2842, 2866, params.has('bars'));   // floor lamp: stem
-  }
+  // one physics step. weight = spring while dragging, inertia after release
+  function chairStep(dt){
+    var k = CH.drag ? 78 : 0;
+    var damp = CH.drag ? 14 : 3.6;
+    CH.v += (CH.tx - CH.x) * k * dt;
+    CH.v *= Math.exp(-damp * dt);
+    CH.x += CH.v * dt;
+    if(CH.x < CH.min){ CH.x = CH.min; if(CH.v < 0) CH.v = 0; }
+    if(CH.x > CH.max){ CH.x = CH.max; if(CH.v > 0) CH.v = 0; }
+    if(!CH.drag && Math.abs(CH.v) < 1.2 && Math.abs(CH.tx - CH.x) < 0.3){ CH.v = 0; CH.x = CH.tx; }
 
-  /* the band just above the wall base is still the photo's floor on a vertical
-     surface; fade it into shadow so the authored floor meets darkness, not a
-     bright edge */
-  {
-    const c = document.createElement('canvas'); c.width = 8; c.height = 256;
-    const g4 = c.getContext('2d');
-    const gr = g4.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, 'rgba(9,6,4,0)');
-    gr.addColorStop(0.40, 'rgba(9,6,4,0.50)');
-    gr.addColorStop(1, 'rgba(7,4,2,0.97)');
-    g4.fillStyle = gr; g4.fillRect(0, 0, 8, 256);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    const sk = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.80),
-      new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
-    sk.position.set(0, 0.36, -1.80);
-    scene.add(sk);
-  }
+    var rt = Math.max(-9, Math.min(9, CH.v * 0.0115));     // turns with the speed and the way it is pulled
+    CH.rv += (rt - CH.rot) * 52 * dt;
+    CH.rv *= Math.exp(-10 * dt);
+    CH.rot += CH.rv * dt;
 
-  /* contact shadow where that base meets the floor, so the floor darkens into the
-     wall instead of starting at a line */
-  {
-    const c = document.createElement('canvas'); c.width = 8; c.height = 128;
-    const g5 = c.getContext('2d');
-    const gr2 = g5.createLinearGradient(0, 0, 0, 128);
-    gr2.addColorStop(0, 'rgba(6,4,3,0.94)');
-    gr2.addColorStop(0.45, 'rgba(6,4,3,0.48)');
-    gr2.addColorStop(1, 'rgba(6,4,3,0)');
-    g5.fillStyle = gr2; g5.fillRect(0, 0, 8, 128);
-    const t2 = new THREE.CanvasTexture(c);
-    t2.colorSpace = THREE.SRGBColorSpace;
-    const st = new THREE.Mesh(new THREE.PlaneGeometry(14, 1.6),
-      new THREE.MeshBasicMaterial({ map: t2, transparent: true, depthWrite: false }));
-    st.rotation.x = -Math.PI / 2;
-    st.position.set(0, 0.012, -1.10);
-    scene.add(st);
-  }
+    CH.roll += CH.v * dt;
+    var sp = Math.min(1, Math.abs(CH.v) / 150);
+    var bob = sp * Math.sin(CH.roll / 24) * 0.9;
 
-
-  // garden behind the glass
-  plane(7.6, 4.2, 0, 1.5, -2.90, 0, skinMat());
-
-  /* contact shading so the desk sits on the floor ------------------------- */
-  {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const g3 = c.getContext('2d');
-    const grd = g3.createRadialGradient(64, 64, 2, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(0,0,0,0.92)');
-    grd.addColorStop(0.45, 'rgba(0,0,0,0.5)');
-    grd.addColorStop(1, 'rgba(0,0,0,0)');
-    g3.fillStyle = grd; g3.fillRect(0, 0, 128, 128);
-    const ct = new THREE.CanvasTexture(c);
-    ct.colorSpace = THREE.SRGBColorSpace;
-    const addContact = (w, d, x, z, op) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
-        new THREE.MeshBasicMaterial({ map: ct, transparent: true, opacity: op, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(x, 0.08, z);
-      scene.add(m);
-    };
-    addContact(0.95, 1.35, -0.94, 0.02, 0.85);
-    addContact(0.95, 1.35, 0.94, 0.02, 0.85);
-    addContact(2.9, 1.5, 0, -0.02, 0.22);
-  }
-
-  /* desk ------------------------------------------------------------------- */
-  // the desk's front edge is anchored to the photo's own desk edge, so the top
-  // sits where the photo has it and the pedestals hang under it, not through it
-  const TOP_T = 0.035;
-  const TOP_X = 1.16, TOP_Z0 = -0.44, TOP_Z1 = 0.44;
-  const TOP_Y0 = 0.775;   // desk top surface: the skin carries the photo's own surface
-  const TOP_Y = TOP_Y0 - TOP_T;                     // slab underside
-  deskGroup = new THREE.Group();
-  scene.add(deskGroup);
-
-  // top slab
-  // the slab must not reach past the pedestals' own outer edges, or its lit side
-  // faces poke out under the photo as bright tabs
-  const topHalf = Math.abs(photoPoint(2662, 1300, 0.4206).x) - 0.060;
-  console.log('TOPHALF', topHalf.toFixed(4));
-  // the photo's own rug/floor band in front of the pedestals' bases, so both pedestals
-  // end above the bottom edge with the rug in front of them exactly as the photo has it
-  deskGroup.add(photoQuad(0, 1636, 3344, 1882, 0.4206 + 0.004, photoMat()));
-
-  // the slab's two end faces and its underside get their own dark wood: projected
-  // from the room photo they sampled whatever lay behind the desk (window, wall) and
-  // read as a pale grey slab hanging off the pedestal's side
-  const slabSide = new THREE.MeshBasicMaterial({ map: walnut(2, [16, 11, 7]) });
-  const slabMat = skinMat();
-  const deskSlab = box(topHalf * 2, TOP_T, TOP_Z1 - TOP_Z0, 0, TOP_Y + TOP_T / 2, (TOP_Z0 + TOP_Z1) / 2, slabMat);
-  deskSlab.material = params.has('slabtest') ? [slabSide,slabSide,slabSide,slabSide,slabSide,slabSide] : [slabSide, slabSide, slabMat, slabSide, slabSide, slabSide];
-
-  // pedestals: carcass + three drawers each
-  const PED_W = 0.42, PED_X = [-0.94, 0.94], PED_Z0 = -0.42, PED_Z1 = 0.42;
-  const DRAW_H = 0.226, GAP = 0.006;
-
-  for (const px of PED_X) {
-    // the photo's own rect for this pedestal: its rail, its three drawer faces
-    const RX0 = px < 0 ? 705 : 2292, RX1 = px < 0 ? 1085 : 2662;
-    const RY = [[1148, 1266], [1268, 1386], [1392, 1510]];
-    const PED_BASE = 1636;   // photo row where the pedestal's front meets the rug
-    const ZF = PED_Z1 + 0.0006;
-
-    // carcass: sized from the photo's pedestal rect, buried in the desk top and
-    // inset behind the drawer faces, so no face of it is ever on show
-    const pL = photoPoint(RX0, 1300, ZF), pR = photoPoint(RX1, 1300, ZF);
-    const pedW = pR.x - pL.x, pedX = (pL.x + pR.x) / 2;
-    const carTop = TOP_Y0 + 0.014, carZ1 = PED_Z1 - 0.014;
-    // unlit near-black: wherever a sliver of carcass is exposed it reads as the
-    // shadow under the pedestal, never as a lit grey panel
-    const carMat = new THREE.MeshBasicMaterial({ map: walnut(2, [13, 9, 6]) });
-    // inset, so no side face of the carcass ever reaches past the photo's pedestal edge
-    // hollow shell, not a solid block: back, two sides, top and bottom panels, with
-    // the front left open. A drawer can then slide back into its own slot and the
-    // empty slot reads as the pedestal's dark interior instead of open air.
-    const cw = pedW - 0.020, cz0 = PED_Z0, cz1 = carZ1, cmid = (cz0 + cz1) / 2, cdep = cz1 - cz0;
-    const shell = [
-      box(cw, carTop, 0.014, pedX, carTop / 2, cz0 + 0.007, carMat, false),
-      box(0.014, carTop, cdep, pedX - cw / 2 + 0.007, carTop / 2, cmid, carMat, false),
-      box(0.014, carTop, cdep, pedX + cw / 2 - 0.007, carTop / 2, cmid, carMat, false),
-      box(cw, 0.014, cdep, pedX, carTop - 0.007, cmid, carMat, false),
-      box(cw, 0.014, cdep, pedX, 0.007, cmid, carMat, false)
-    ];
-    shell[0].name = 'pedestal';
-    // solid backing on the photo's own silhouette: nothing behind shows through at the edges
-    deskGroup.add(photoQuad(RX0, 1124, RX1, PED_BASE, ZF - 0.006, new THREE.MeshBasicMaterial({ color: 0x0b0704 })));
-
-    // the pedestal's own front above and below the drawers: the photo's rail and
-    // plinth, ending where the photo's pedestal meets the rug so the rug is not
-    // painted up the pedestal's face
-    deskGroup.add(photoQuad(RX0, 1124, RX1, 1147, ZF, photoMat()));
-    deskGroup.add(photoQuad(RX0, 1509, RX1, PED_BASE, ZF, photoMat()));
-
-    for (let i = 0; i < 3; i++) {
-      // front panel: the photo's own drawer face, anchored to the photo
-      const front = photoQuad(RX0 + 5, RY[i][0], RX1 - 5, RY[i][1], PED_Z1 + 0.0012, photoMat());
-      const bb = front.geometry.boundingBox;
-      const cx = (bb.min.x + bb.max.x) / 2, cy = (bb.min.y + bb.max.y) / 2;
-      const fw = bb.max.x - bb.min.x, fh = bb.max.y - bb.min.y;
-
-      const g = new THREE.Group();
-      g.position.set(cx, cy, 0);
-      g.userData.closedZ = 0;
-      // how far this drawer travels: less the lower it sits, so no part of it ever
-      // projects past the pedestal's base line from this camera
-      g.userData.openZ = params.has('openz') ? parseFloat(params.get('openz')) : 0.22;
-      g.userData.t = 0;
-
-      // drawer body behind the face: an open-topped box in the desk's own walnut,
-      // so a pulled-out drawer reads as a drawer with something to put in it,
-      // not as a dark slab. The carcass behind it is near-black, which is the
-      // shadowed opening of the pedestal once the drawer is out.
-      const D = 0.34;   // deep enough that the body still reaches back into the slot when open
-      // unlit: a lit standard material on the body's side caught the room light and
-      // read as a pale grey slab at the pedestal's edge, which the photo does not have
-      const bodyMat = new THREE.MeshBasicMaterial({ map: walnut(1, [124, 92, 60]) });
-      const innerMat = new THREE.MeshBasicMaterial({ map: walnut(1, [46, 32, 21]) });
-      // the body's outer sides sit at the pedestal's edge, where a lit walnut face reads
-      // as a pale slab at rest; they are dimmed to shadow while the drawer is closed and
-      // come up to full walnut as it opens (see shadeDrawers)
-      const sideMat = new THREE.MeshBasicMaterial({ map: walnut(1, [124, 92, 60]) });
-      const part = (w, h, d, x, y, z, mat) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-        m.position.set(x, y, z);
-        m.castShadow = m.receiveShadow = true;
-        g.add(m);
-        return m;
-      };
-      // the body meets the face: any gap between them shows the room through the
-      // opening's top corners once the drawer is out
-      const ZB = PED_Z1;
-      const bw = fw - 0.024, bh = fh - 0.030, zc = ZB - D / 2;
-      part(bw, 0.012, D, 0, -bh / 2 + 0.012, zc, innerMat);            // bottom
-      part(bw, bh, 0.012, 0, 0, ZB - D + 0.006, innerMat);             // back
-      // the bodies' outer sides sit at the pedestal's edge, where the camera can
-      // see them past the inset carcass: in the bright body walnut they read as a
-      // lit slab hanging off the pedestal. Near the carcass's own shadow tone they
-      // disappear at rest and still read as the drawer's sides when it is pulled out.
-      part(0.012, bh, D, -(bw / 2) + 0.006, 0, zc, sideMat);           // left side
-      part(0.012, bh, D, (bw / 2) - 0.006, 0, zc, sideMat);            // right side
-
-      // re-anchor the anchored face to the group origin (x/y only, z stays on the pedestal front)
-      const pa = front.geometry.attributes.position;
-      for (let k = 0; k < pa.count; k++) pa.setXYZ(k, pa.getX(k) - cx, pa.getY(k) - cy, pa.getZ(k));
-      pa.needsUpdate = true;
-      front.geometry.computeBoundingSphere();
-      front.geometry.computeBoundingBox();   // the face was re-anchored: its box is stale otherwise
-      g.add(front);
-
-      front.material.side = THREE.DoubleSide;   // no see-through at the face's edges once it is out
-      g.userData.front = front;
-      g.userData.sideMat = sideMat;
-      drawers.push(g);
-      deskGroup.add(g);
-    }
-  }
-
-  /* monitor ---------------------------------------------------------------- */
-  box(0.68, 0.40, 0.03, 0, 0.98, -0.70, skinMat());         // panel
-  // no second screen quad: it sampled the photo a pixel or two off the panel's own
-  // face, and the wordmark is already in the skin the panel projects
-  box(0.06, 0.22, 0.05, 0, 0.80, -0.70, dark, false);       // neck
-  box(0.30, 0.015, 0.18, 0, 0.775, -0.70, dark, false);     // foot
-
-  /* pc case --------------------------------------------------------------- */
-  // the case is the photograph's own case: it is already in the skin at its own
-  // size and place, and the glow plane sits on it. A modelled box here sampled the
-  // projection where the desk and the mug are, and pasted a bright duplicate of
-  // them over the desk with the box's edge as a hard vertical seam, so it is gone.
-
-  /* desk props that read as silhouettes ----------------------------------- */
-  box(0.44, 0.02, 0.14, 0, 0.762, 0.02, skinMat());         // keyboard
-  box(0.05, 0.03, 0.08, 0.30, 0.77, 0.04, skinMat());       // mouse
-  box(0.09, 0.10, 0.09, 0.44, 0.81, -0.10, skinMat());      // mug
-  box(0.10, 0.16, 0.10, -0.42, 0.84, -0.14, skinMat());     // left speaker
-  box(0.10, 0.16, 0.10, 0.52, 0.84, -0.14, skinMat());      // right speaker
-
-  /* ---------------------------------------------------------------- lighting */
-  // the photo already carries its own light; modelled surfaces get a soft fill
-  // that matches the room's warm darkness
-  scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-  scene.add(new THREE.HemisphereLight(0x7c8b9c, 0x2c1f14, 0.45));
-  const fill2 = new THREE.PointLight(0xffd9b0, 0.85, 7.0, 2);
-  fill2.position.set(0, 1.10, 1.60);
-  scene.add(fill2);
-  const key = new THREE.DirectionalLight(0xd8e4ea, 0.9);
-  key.castShadow = true;
-  key.castShadow = !params.has('noshadow');
-  key.shadow.camera.left = -3; key.shadow.camera.right = 3;
-  key.shadow.camera.top = 3; key.shadow.camera.bottom = -3;
-  key.shadow.camera.near = 0.5; key.shadow.camera.far = 12;
-  key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02;
-  key.position.set(-1.5, 2.6, 1.5);
-  key.target.position.set(0, 0.8, 0);
-  scene.add(key, key.target);
-  const warm = new THREE.PointLight(0xffb066, 0.5, 4.0, 2);
-  warm.position.set(1.6, 1.5, 0.6);
-  scene.add(warm);
-  if (NIGHT) {
-    // the photograph carries the night; the modelled surfaces only need enough
-    // fill to stay readable, and the floor lamp is what lights this room at night
-    scene.traverse(o => { if (o.isLight) o.intensity *= 0.40; });
-    warm.intensity = 1.15;
-    fill2.intensity = 0.30;
-  }
-
-  /* chair -------------------------------------------------------------------
-     the chair sits in the approved photo (room-day.jpg) between the pedestals,
-     in front of the desk. It is skinned from that photo through the same
-     projection camera, so it lands at the photo's own size and position. */
-  {
-    const chairMat = new THREE.MeshBasicMaterial({ map: photoChair, toneMapped: false });
-    chairMat.alphaMap = loader.load('chair-mask.png');
-    chairMat.alphaMap.colorSpace = THREE.NoColorSpace;
-    chairMat.alphaMap.wrapS = chairMat.alphaMap.wrapT = THREE.ClampToEdgeWrapping;
-    chairMat.transparent = true;
-    chairMat.alphaTest = 0.004;
-    const chair = new THREE.Mesh(new THREE.PlaneGeometry(1.13, 1.02), chairMat);
-    chair.position.set(0.008, 0.690, 0.55);
-    chair.userData.proj = true;
-    chair.renderOrder = 5;
-    chairMat.depthTest = false;
-    scene.add(chair);
-    chairMesh = chair;
-  }
-
-
-  /* ================================================================= fx pass
-     The room is the photograph. Everything here adds light behaviour on top of
-     it and never touches the photo's own pixels: additive sheets, emissive
-     halos, instanced motes, and an environment probe built from the room
-     itself. `&nofx` disables the whole pass for comparison. */
-  const FX = FX_ON;
-  const fxGlow = [];      // emissive halos, pulsed in tick()
-  if (FX) {
-    /* PBR + reflections: the room becomes its own environment map, pre-filtered
-       once at load. That is the ray-traced look without a ray tracer: one baked
-       bounce, zero per-frame cost. */
-    const envSrc = photo.clone();
-    envSrc.mapping = THREE.EquirectangularReflectionMapping;
-    envSrc.needsUpdate = true;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(envSrc).texture;
-    scene.traverse(o => {
-      if (o.isMesh && o.material && o.material.isMeshStandardMaterial) {
-        o.material.envMapIntensity = 0.22;
-        o.material.needsUpdate = true;
+    if(CH.box){
+      CH.box.style.transform = 'translate3d('+CH.x.toFixed(2)+'px,'+bob.toFixed(2)+'px,0) rotate('+CH.rot.toFixed(2)+'deg)';
+      if(CH.base) CH.base.style.transform = 'rotate('+(-CH.rot*0.55).toFixed(2)+'deg)';
+      if(CH.sh){
+        CH.sh.style.transform = 'translate3d('+CH.x.toFixed(2)+'px,0,0) scaleX('+(1+Math.min(.20,Math.abs(CH.v)/2400)).toFixed(3)+')';
+        CH.sh.style.opacity = (0.52 - Math.min(.16, Math.abs(CH.v)/3400)).toFixed(3);
       }
-    });
-
-    const canvas = (w, h, paint) => {
-      const c = document.createElement('canvas'); c.width = w; c.height = h;
-      paint(c.getContext('2d'), w, h);
-      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    };
-
-    /* Emission: the monitor and the case light the air around themselves. */
-    const haloTex = canvas(256, 256, (g, w, h) => {
-      const r = g.createRadialGradient(w / 2, h / 2, 8, w / 2, h / 2, w / 2);
-      r.addColorStop(0, 'rgba(198,216,255,0.42)');
-      r.addColorStop(0.42, 'rgba(150,175,225,0.12)');
-      r.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = r; g.fillRect(0, 0, w, h);
-    });
-    const halo = (w, h, x, y, z, tex, op) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
-        new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending,
-          depthWrite: false, toneMapped: false, opacity: op }));
-      m.position.set(x, y, z);
-      m.userData.proj = false;
-      scene.add(m);
-      fxGlow.push(m);
-      return m;
-    };
-    const caseTex = canvas(128, 128, (g, w, h) => {
-      const r = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
-      r.addColorStop(0, 'rgba(120,235,255,0.40)');
-      r.addColorStop(0.5, 'rgba(60,180,235,0.10)');
-      r.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = r; g.fillRect(0, 0, w, h);
-    });
-    halo(0.46, 0.52, 0.80, 0.99, -0.3685, caseTex, 0.55);      // case glow
-
-    /* Rayleigh scattering, approximated: one sheet of air per depth slice, warm
-       and bright at the glass and cool as it comes into the room. A real
-       single-scattering integral is not affordable per pixel on a phone, so the
-       integral is baked into these gradients instead. */
-    const airTex = canvas(64, 256, (g, w, h) => {
-      const r = g.createLinearGradient(0, h, 0, 0);
-      r.addColorStop(0, 'rgba(255,226,186,0.30)');
-      r.addColorStop(0.45, 'rgba(226,222,210,0.16)');
-      r.addColorStop(1, 'rgba(150,180,220,0.05)');
-      g.fillStyle = r; g.fillRect(0, 0, w, h);
-    });
-    const airSheet = (z, op, w, h) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
-        new THREE.MeshBasicMaterial({ map: airTex, transparent: true, blending: THREE.AdditiveBlending,
-          depthWrite: false, depthTest: true, toneMapped: false, opacity: op }));
-      m.position.set(0, 1.62, z);
-      m.userData.proj = false;
-      m.renderOrder = 3;
-      scene.add(m);
-    };
-
-
-    /* Instancing: every mote is the same quad, drawn in one call. Their
-       orientation is a per-instance quaternion, so they face the lens at every
-       angle without a matrix rebuild. */
-    const N = 110;
-    const moteGeo = new THREE.PlaneGeometry(0.0052, 0.0052);
-    const moteMat = new THREE.MeshBasicMaterial({ color: 0xfff2d8, transparent: true,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0.30 });
-    const motes = new THREE.InstancedMesh(moteGeo, moteMat, N);
-    motes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    motes.userData.proj = false;
-    motes.frustumCulled = false;
-    const seeds = [];
-    const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
-    for (let i = 0; i < N; i++) {
-      const sd = { x: (Math.random() - 0.5) * 1.9, y: 1.02 + Math.random() * 1.0, z: -1.72 + Math.random() * 1.35,
-                   ph: Math.random() * Math.PI * 2, sp: 0.12 + Math.random() * 0.22 };
-      seeds.push(sd);
-      q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), sd.ph);
-      mtx.compose(pos.set(sd.x, sd.y, sd.z), q, sc);
-      motes.setMatrixAt(i, mtx);
-      const k = (sd.z + 1.72) / 1.35;                 // 0 at the glass, 1 near the camera
-      motes.setColorAt(i, new THREE.Color().setRGB(1.0 - 0.22 * k, 0.93 - 0.06 * k, 0.80 + 0.20 * k));
     }
-    motes.instanceMatrix.needsUpdate = true;
-    scene.add(motes);
-    fxMotes.mesh = motes; fxMotes.seeds = seeds;
   }
 
-  projectUVs(scene);
-  if (params.has('hide')) {
-    // debug: hide meshes by the same traversal index the ids pass prints (comma list)
-    const want = new Set(params.get('hide').split(',').map(v => parseInt(v, 10))); let hn = 0;
-    scene.traverse(o => { if (!o.isMesh) return; if (want.has(hn)) o.visible = false; hn++; });
+  // one frame loop, on demand: it only runs while the chair or the camera is actually moving,
+  // so nothing rewrites a transform (and nothing re-rasterises a layer) while the page is still
+  var lastT = 0, rafId = 0;
+  function chairBusy(){
+    return CH.drag || Math.abs(CH.v) > 0.02 || Math.abs(CH.tx - CH.x) > 0.02 ||
+           Math.abs(CH.rot) > 0.02 || Math.abs(CH.rv) > 0.02;
   }
-  if (params.has('ids')) {
-    // debug: flat unique colour per mesh, logged so a pixel can be traced to its object
-    let n = 0;
-    scene.traverse(o => {
-      if (!o.isMesh) return;
-      const col = new THREE.Color().setHSL((n * 0.147) % 1, 0.9, 0.55);
-      o.material = new THREE.MeshBasicMaterial({ color: col });
-      const w = new THREE.Vector3(); o.getWorldPosition(w);
-      console.log('IDS ' + n + ' #' + col.getHexString() + ' ' + o.geometry.type + ' ' + (o.name || '-') +
-        ' pos ' + w.toArray().map(v => v.toFixed(2)).join(','));
-      n++;
-    });
+  function parallaxBusy(){
+    return PX.on && (Math.abs(PX.tx - PX.x) > 0.04 || Math.abs(PX.ty - PX.y) > 0.04);
   }
-  if (params.has('nochair') && chairMesh) chairMesh.visible = false;
-  if (params.has('cam')) applyCamera(parseFloat(params.get('cam')) || 0);
-  if (params.has('open')) {
-    const idx = parseInt(params.get('open'), 10) || 0;
-    if (drawers[idx]) { drawers[idx].position.z = drawers[idx].userData.openZ; drawers[idx].userData.t = drawers[idx].userData.openZ; }
+  function schedule(){
+    if(!rafId && !window.__frozen) rafId = requestAnimationFrame(loop);
   }
-  shadeDrawers();
-  renderer.render(scene, camera);
-  if (params.has('bbox')) {
-    let bn = 0;
-    const W = renderer.domElement.clientWidth || 1600, H = renderer.domElement.clientHeight || 900;
-    scene.traverse(o => {
-      if (!o.isMesh) return;
-      const bb = new THREE.Box3().setFromObject(o);
-      if (!isFinite(bb.min.x)) { bn++; return; }
-      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      for (let i = 0; i < 8; i++) {
-        const v = new THREE.Vector3(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).project(camera);
-        const sx = (v.x * 0.5 + 0.5) * W, sy = (-v.y * 0.5 + 0.5) * H;
-        x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+  function loop(t){
+    rafId = 0;
+    var dt = lastT ? Math.min(0.05, (t - lastT)/1000) : 0.016;
+    lastT = t;
+    var busy = false;
+
+    if(chairBusy()){ chairStep(dt); busy = true; }
+
+    if(PX.on){
+      if(parallaxBusy()){
+        var f = Math.min(1, dt*16);
+        PX.x += (PX.tx - PX.x) * f;
+        PX.y += (PX.ty - PX.y) * f;
+        busy = true;
+      } else {
+        PX.x = PX.tx; PX.y = PX.ty;
+        PX.on = false;
+        scene.classList.remove('instant');      // hand the transform back to the CSS transition
       }
-      const m = o.material;
-      const mm = Array.isArray(m) ? m[0] : m;
-      console.log('BB ' + bn + ' ' + o.geometry.type + ' x[' + x0.toFixed(0) + ',' + x1.toFixed(0) + '] y[' +
-        y0.toFixed(0) + ',' + y1.toFixed(0) + '] z[' + bb.min.z.toFixed(2) + ',' + bb.max.z.toFixed(2) + '] ' +
-        (Array.isArray(m) ? 'MULTI' : mm.type) + ' op' + (mm.opacity !== undefined ? mm.opacity : '-') +
-        ' tm' + (mm.toneMapped !== undefined ? mm.toneMapped : '-') + ' proj' + (o.userData.proj ? 1 : 0));
-      bn++;
+      if(!zoomed) scene.style.transform = 'translate3d('+PX.x.toFixed(2)+'px,'+PX.y.toFixed(2)+'px,0) scale(1)';
+    }
+    if(busy) schedule();
+  }
+
+  // the size of the area the room has to cover: iOS Safari can keep the layout
+  // viewport short after its bars shrink, so take the largest honest reading
+  function viewport(){
+    var vv = window.visualViewport;
+    var vw = Math.max(window.innerWidth || 0, vv ? vv.width : 0);
+    var vh = Math.max(window.innerHeight || 0, vv ? vv.height : 0);
+    var ua = navigator.userAgent || '';
+    var iphone = /iPhone|iPad|iPod/.test(ua) ||
+                 (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+    if(iphone && vh > vw && window.screen){
+      var long = Math.max(window.screen.width || 0, window.screen.height || 0);
+      if(long > vh && long < vh*1.35) vh = long;
+    }
+    return {w:vw, h:vh};
+  }
+
+  function fit(){
+    if(!scene) return;
+    var v = viewport(), vw = v.w, vh = v.h;
+    var w = Math.max(vw, vh*AR), h = w/AR;
+    if(h < vh){ h = vh; w = h*AR; }
+    w *= 1.02; h *= 1.02;                 // hairline overscan: never a sliver of background
+    scene.style.width = w+'px';
+    scene.style.height = h+'px';
+    scene.style.left = ((vw-w)/2)+'px';
+    scene.style.top = ((vh-h)/2)+'px';
+    var sw2 = scene.clientWidth || 1;
+    var mn = parseFloat(scene.getAttribute('data-cmin')) * sw2;
+    var mx = parseFloat(scene.getAttribute('data-cmax')) * sw2;
+    if(Math.abs(mn - CH.min) > 0.5 || Math.abs(mx - CH.max) > 0.5){
+      CH.min = mn; CH.max = mx;
+      CH.x = CH.tx = Math.max(mn, Math.min(mx, CH.x));
+    }
+    if(zoomed && !moving) applyZoom();
+  }
+
+  // camera target: as if you sat down at the desk, the screen filling your view
+  function target(){
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var keep = scene.style.transform;
+    var had = scene.classList.contains('instant');
+    scene.classList.add('instant');
+    scene.style.transform = 'none';
+    var vis = scene.querySelector('.screen.night');
+    if(!vis || getComputedStyle(vis).display === 'none') vis = scene.querySelector('.screen.day') || screenEl;
+    var r = vis.getBoundingClientRect();
+    var sw = r.width, sh = r.height;
+    var cx = (r.left + r.width/2)  - scene.offsetLeft;
+    var cy = (r.top  + r.height/2) - scene.offsetTop;
+    scene.style.transform = keep;
+    if(!had) scene.classList.remove('instant');
+    var kH = (0.58*vh)/sh;
+    var kFit = Math.min((vw*0.90)/sw, (vh*0.86)/sh);
+    var k = Math.max(Math.min(kH, kFit), 1.5);
+    return {k:k, tx: vw/2 - scene.offsetLeft - k*cx, ty: vh/2 - scene.offsetTop - k*cy};
+  }
+
+  function applyZoom(){
+    var t = target();
+    scaleK = t.k;
+    scene.classList.add('zooming');
+    scene.style.transform = 'translate3d('+t.tx+'px,'+t.ty+'px,0) scale('+t.k+')';
+  }
+
+  // a tap while the camera is travelling must not restart or rewind the move
+  var moving = false, moveTimer = null;
+  function zoomDuration(){
+    var v = getComputedStyle(document.documentElement).getPropertyValue('--zoom-ms');
+    var n = parseFloat(v) || 3400;
+    return /ms/.test(v) ? n : n*1000;
+  }
+  function setMoving(){
+    moving = true;
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(function(){ moving = false; }, zoomDuration() + 150);
+  }
+
+  function zoomIn(){
+    if(zoomed || moving) return;
+    zoomed = true;
+    PX.on = false; PX.x = PX.y = PX.tx = PX.ty = 0;
+    scene.classList.remove('instant');
+    scene.classList.remove('zoomout');
+    setMoving();
+    vig.classList.add('on');
+    applyZoom();
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function(){ back.classList.add('on'); }, reduce ? 400 : 2600);
+  }
+
+  function zoomOut(){
+    if(!zoomed || moving) return;
+    zoomed = false;
+    scaleK = 1;
+    PX.on = false; PX.x = PX.y = PX.tx = PX.ty = 0;
+    scene.classList.remove('instant');
+    setMoving();
+    vig.classList.remove('on');
+    clearTimeout(backTimer);
+    back.classList.remove('on');
+    scene.classList.remove('zooming');
+    scene.classList.add('zoomout');
+    scene.style.transform = 'translate3d(0,0,0) scale(1)';
+  }
+
+  stage.addEventListener('click', function(e){
+    if(!e.target.closest('.hit')) return;
+    e.preventDefault();
+    zoomed ? zoomOut() : zoomIn();
+  });
+
+  back.addEventListener('click', function(e){
+    e.preventDefault();
+    e.stopPropagation();
+    zoomOut();
+  });
+
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') zoomOut();
+  });
+
+  // mouse parallax: the pointer only sets a target; the frame loop eases the scene to it.
+  // writing the transform straight from pointermove fought the 700ms CSS transition on .scene
+  // (every move restarted it), which is what made the room tremble under the cursor.
+  window.addEventListener('pointermove', function(e){
+    if(zoomed || moving || reduce || CH.drag || e.pointerType === 'touch') return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    PX.tx = ((e.clientX/vw) - .5) * -14;
+    PX.ty = ((e.clientY/vh) - .5) * -9;
+    if(!PX.on){ PX.on = true; scene.classList.add('instant'); }
+    schedule();
+  }, {passive:true});
+
+  // day or night by Cairo time
+  function cairoHour(){
+    try{
+      var s = new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hour12:false}).format(new Date());
+      return parseInt(s,10) % 24;
+    }catch(e){
+      var d = new Date();
+      return (d.getHours() - (d.getTimezoneOffset()/60) + 2 + 24) % 24;
+    }
+  }
+  function setTimeOfDay(force){
+    var isDay = force === true ? true : force === false ? false : (function(){ var h = cairoHour(); return (h >= 6 && h < 18); })();
+    [].forEach.call(document.querySelectorAll('img.night'), function(n){
+      n.classList.toggle('on', !isDay);
+    });
+    document.body.classList.toggle('nightmode', !isDay);
+  }
+
+  function refit(){ pick(); fit(); }
+  window.addEventListener('resize', refit);
+  window.addEventListener('orientationchange', function(){ setTimeout(refit, 150); setTimeout(refit, 600); });
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', refit);
+    window.visualViewport.addEventListener('scroll', refit);
+  }
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden){ refit(); schedule(); } });
+  window.addEventListener('touchstart', function(){ setTimeout(refit, 220); }, {passive:true});
+  [0,120,350,800,1600,3000,6000].forEach(function(ms){ setTimeout(refit, ms); });
+
+  if(SIM){ veil.classList.add('off'); veil.style.display='none';
+    [].forEach.call(document.querySelectorAll('.chairbox img,.layer,.screen'),function(el){el.style.transition='none';}); }
+  pick();
+  setTimeOfDay(Q.has('night') ? false : Q.has('day') ? true : undefined);
+  if(!SIM) setInterval(function(){ setTimeOfDay(); }, 60000);
+
+  function reveal(){
+    [].forEach.call(document.querySelectorAll('.screen'), function(s){ s.classList.add('on'); });
+    veil.classList.add('off');
+  }
+  var pending = 2;
+  function done(){ if(--pending <= 0) reveal(); }
+  function watch(){
+    pending = 2;
+    [dayEl, nightEl].forEach(function(im){
+      if(!im) { done(); return; }
+      if(im.complete) done();
+      else { im.addEventListener('load', done); im.addEventListener('error', done); }
     });
   }
-  if (params.has('stats')) {
-    const i = renderer.info;
-    console.log('STATS calls=' + i.render.calls + ' tris=' + i.render.triangles + ' geoms=' + i.memory.geometries + ' tex=' + i.memory.textures + ' progs=' + (i.programs ? i.programs.length : -1));
-  }
-  if (SHOT) {
-    const out = [];
-    scene.traverse(o => { if (o.isMesh) { const w = new THREE.Vector3(); o.getWorldPosition(w); out.push(o.geometry.type + ' ' + w.toArray().map(v => v.toFixed(2)).join(',')); } });
-    out.forEach(l => console.log('OBJ ' + l));
-    document.title = 'ready';
-  }
-}
+  watch();
+  setTimeout(reveal, 2500);
+  schedule();
 
-/* ------------------------------------------------------------------- motion */
-const UP = new THREE.Vector3(0, 1, 0);
-const Q_END = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(CAM0, TGT0, UP));
-const Q_FAR = new THREE.Quaternion().setFromRotationMatrix(
-  new THREE.Matrix4().lookAt(new THREE.Vector3(0.62, 1.16, 2.30), new THREE.Vector3(0.34, 0.92, -1.60), UP));
-function applyCamera(t) {
-  // t = 0 is the approved view; 1 is a short push-in to the right, down a little.
-  // Orientation is interpolated as a quaternion (shortest arc, no gimbal, no roll
-  // creeping in from Euler order), position linearly.
-  const p = new THREE.Vector3().lerpVectors(CAM0, new THREE.Vector3(0.62, 1.16, 2.30), t);
-  camera.position.copy(p);
-  camera.quaternion.copy(Q_END).slerp(Q_FAR, t);
-  camera.updateProjectionMatrix();
-}
-
-function setDrawer(i, open) {
-  const d = drawers[i];
-  if (!d) return;
-  d.userData.target = open ? d.userData.openZ : 0;
-}
-window.setDrawer = setDrawer;
-
-/* ------------------------------------------------------------------ tapping
-   A tap on a drawer pulls that drawer out where it sits. The camera does not
-   move: the photo skin only holds at the approved viewpoint, so the drawer
-   opens in place instead of travelling. The target is the drawer's own face
-   plus a margin, measured in screen pixels through whatever crop or band the
-   screen is showing, so it stays a finger-sized target on a phone and lands on
-   the same drawer in every framing. */
-const TAP_PAD = 15;          // CSS px of extra target around each drawer face
-const TAP_SLOP = 12;         // a finger that moves more than this is a drag, not a tap
-const _tp = new THREE.Vector3();
-function drawerRects() {
-  const rect = renderer.domElement.getBoundingClientRect();
-  const out = [];
-  for (let i = 0; i < drawers.length; i++) {
-    const d = drawers[i], f = d.userData.front;
-    if (!f) continue;
-    const bb = f.geometry.boundingBox;
-    if (!bb) continue;
-    f.updateWorldMatrix(true, false);
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-    for (let k = 0; k < 4; k++) {
-      _tp.set(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, 0).applyMatrix4(f.matrixWorld).project(camera);
-      const sx = (_tp.x * 0.5 + 0.5) * rect.width;
-      const sy = (-_tp.y * 0.5 + 0.5) * rect.height;
-      if (sx < x0) x0 = sx; if (sx > x1) x1 = sx;
-      if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+  // ---- deterministic motion preview: ?sim=<ms> replays a scripted drag ----
+  if(SIM){
+    var T = parseFloat(Q.get('sim') || Q.get('simrun') || '0') / 1000;
+    var box = scene.querySelector('.chairbox');
+    var w = scene.clientWidth || 1;
+    var step = 1/120, t = 0;
+    // the scripted pointer: grab, pull right, hold, pull left faster, let go, coast
+    function scriptedTarget(tt){
+      var D = 0.085 * w;                      // how far he pulls
+      if(tt < 0.25) return 0;                 // at rest, in front of the desk
+      if(tt < 0.85){                          // pull right, ease in and out
+        var p = (tt-0.25)/0.60;
+        return D*(p<0.5 ? 2*p*p : 1-Math.pow(-2*p+2,2)/2);
+      }
+      if(tt < 0.95) return D;                 // held
+      if(tt < 1.45){                          // push back left, quicker
+        var q = (tt-0.95)/0.50;
+        return D - D*1.9*(q<0.5 ? 2*q*q : 1-Math.pow(-2*q+2,2)/2);
+      }
+      return -D*0.9;
     }
-    out.push({ i, x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
-               open: +((d.userData.t || 0) / (d.userData.openZ || 1)).toFixed(3) });
-  }
-  return { rect, out };
-}
-function hitDrawer(clientX, clientY) {
-  const { rect, out } = drawerRects();
-  const px = clientX - rect.left, py = clientY - rect.top;
-  let best = -1, bestD = 1e9;
-  for (const r of out) {
-    if (px < r.x0 - TAP_PAD || px > r.x1 + TAP_PAD) continue;
-    if (py < r.y0 - TAP_PAD || py > r.y1 + TAP_PAD) continue;
-    const d = (px - r.cx) * (px - r.cx) + (py - r.cy) * (py - r.cy);
-    if (d < bestD) { bestD = d; best = r.i; }   // overlapping margins go to the nearer drawer
-  }
-  return best;
-}
-function toggleDrawer(i) {
-  const d = drawers[i];
-  if (!d) return;
-  const open = Math.abs(d.userData.target || 0) < 0.01;
-  d.userData.target = open ? d.userData.openZ : 0;
-}
-{
-  const cv = renderer.domElement;
-  cv.style.touchAction = 'manipulation';   // no double-tap zoom delay on the tap
-  let dx = 0, dy = 0, dt = 0, down = false;
-  cv.addEventListener('pointerdown', e => {
-    down = true; dx = e.clientX; dy = e.clientY; dt = performance.now();
-  });
-  cv.addEventListener('pointerup', e => {
-    if (!down) return;
-    down = false;
-    if (Math.hypot(e.clientX - dx, e.clientY - dy) > TAP_SLOP) return;   // a drag, not a tap
-    if (performance.now() - dt > 900) return;                            // a press-and-hold
-    const i = hitDrawer(e.clientX, e.clientY);
-    if (i >= 0) toggleDrawer(i);
-  });
-  cv.addEventListener('pointercancel', () => { down = false; });
-  // desktop: the hand cursor over a drawer says it can be pressed
-  cv.addEventListener('pointermove', e => {
-    if (e.pointerType === 'touch') return;
-    cv.style.cursor = hitDrawer(e.clientX, e.clientY) >= 0 ? 'pointer' : 'default';
-  });
-}
-if (params.has('dbg')) window.__drawerRects = drawerRects;
-
-/* ---------------------------------------------------------------- animation */
-let t0 = performance.now();
-let shotFrames = 0;
-function tick(now) {
-  if (SHOT) {
-    // a still keeps rendering a few frames so late-loading textures (the chair
-    // mask) land before the screenshot, then stops
-    if (shotFrames++ < 6) { renderer.render(scene, camera); requestAnimationFrame(tick); }
-    return;
-  }
-  const t = (now - t0) / 1000;
-  const camT = params.has('still') ? 0 : Math.min(1, Math.max(0, (Math.sin(t * 0.32 - Math.PI / 2) * 0.5 + 0.5)));
-  // HOTFIX: the photo skin only holds at the approved viewpoint. Any drift away from
-  // it separates the modelled screen and desk props from the photo behind them (a
-  // doubled wordmark, a photo card floating on the desk), so the camera stays put.
-  if (!SHOT) applyCamera(0);
-
-  if (fxMotes.mesh) {
-    const mm = fxMotes.mesh, sd = fxMotes.seeds;
-    const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
-    for (let i = 0; i < sd.length; i++) {
-      const s2 = sd[i];
-      pv.set(s2.x + Math.sin(t * s2.sp + s2.ph) * 0.06,
-             s2.y + Math.sin(t * s2.sp * 0.7 + s2.ph * 1.7) * 0.05,
-             s2.z + Math.cos(t * s2.sp * 0.5 + s2.ph) * 0.04);
-      qq.setFromAxisAngle(new THREE.Vector3(0, 0, 1), s2.ph + t * 0.05);
-      mm.setMatrixAt(i, m4.compose(pv, qq, one));
+    function dragging(tt){ return (tt>=0.25 && tt<0.85) || (tt>=0.95 && tt<1.45); }
+    while(t < T){
+      CH.drag = dragging(t);
+      if(CH.drag) CH.tx = Math.max(CH.min, Math.min(CH.max, scriptedTarget(t)));
+      chairStep(step);
+      t += step;
     }
-    mm.instanceMatrix.needsUpdate = true;
+    if(Q.has('dot')){
+      var gb = box.getBoundingClientRect();
+      simDot(gb.left + gb.width*0.5, gb.top + gb.height*0.62);
+    }
+    // freeze the loop so the frame is stable for the screenshot
+    window.__frozen = true;
+    if(Q.has('mx')){
+      window.__frozen = false; rafId = 0;
+      window.dispatchEvent(new PointerEvent('pointermove',{clientX:window.innerWidth*parseFloat(Q.get('mx')),clientY:window.innerHeight*parseFloat(Q.get('my')||'0.5'),pointerType:'mouse',bubbles:true}));
+      setTimeout(function(){ document.title='T['+scene.style.transform+']C['+scene.className+']'; }, 1200);
+    }
   }
-  for (const d of drawers) {
-    const target = d.userData.target || 0;
-    d.userData.t += (target - d.userData.t) * 0.06;
-    d.position.z = d.userData.t;
-  }
-  shadeDrawers();
-  if (mb) {
-    // scene -> composite with the previous frame -> screen
-    renderer.setRenderTarget(mb.scene);
-    renderer.render(scene, camera);
-    mb.mat.uniforms.tScene.value = mb.scene.texture;
-    mb.mat.uniforms.tAccum.value = mb.accum.texture;
-    mb.mat.uniforms.amt.value = mb.warm > 0 ? 0.34 : 0.0;
-    mb.quad.material = mb.mat;
-    renderer.setRenderTarget(mb.accum);
-    renderer.render(mb.quadScene, mb.cam);
-    mb.copy.uniforms.tAccum.value = mb.accum.texture;
-    mb.quad.material = mb.copy;
-    renderer.setRenderTarget(null);
-    renderer.render(mb.quadScene, mb.cam);
-    mb.warm = 1;
-  } else {
-    renderer.render(scene, camera);
-  }
-  requestAnimationFrame(tick);
-}
-
-window.addEventListener('resize', () => {
-  if (SHOT) return;
-  VW = innerWidth; VH = innerHeight;
-  layoutBand();
-  renderer.setSize(VW, bandOn() ? bandH : VH);
-  if (bandOn()) {
-    renderer.domElement.style.top = bandY + 'px';
-    const es = document.querySelectorAll('.edge');
-    if (es[0]) es[0].style.top = bandY + 'px';
-    if (es[1]) es[1].style.top = (bandY + bandH - 26) + 'px';
-  }
-  layoutCrop();
-  camera.setViewOffset(REF_W, REF_H, cropX, cropY, cropW, cropH);
-});
-requestAnimationFrame(tick);
+})();
 </script>
 </body>
 </html>
