@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>
+/* the 3D room build is still here: open /room/?room=3d */
+if (new URLSearchParams(location.search).get('room') === '3d') location.replace('room3d.html');
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MOHAB">
+<meta name="theme-color" content="#07080a">
+<meta name="robots" content="noindex, nofollow">
+<title>MOHAB</title>
+<style>
+  :root{
+    --ink:#07080a;
+    --zoom-ms:3400ms;
+    --ease:cubic-bezier(.42,.02,.22,1);
+    --zoomout-ms:2400ms;
+    --zoomout-ease:cubic-bezier(.37,0,.63,1);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:var(--ink);overflow:hidden;
+    touch-action:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;overscroll-behavior:none;
+  }
+  #stage{position:fixed;inset:0;overflow:hidden;background:var(--ink);touch-action:none}
+
+  .scene{
+    position:absolute;top:0;left:0;
+    transform-origin:0 0;
+    will-change:transform;
+    transition:transform 700ms cubic-bezier(.33,.1,.25,1);
+  }
+  .scene.zooming{transition:transform var(--zoom-ms) var(--ease)}
+  .scene.zoomout{transition:transform var(--zoomout-ms) var(--zoomout-ease)}
+  .scene.instant{transition:none}
+  .scene.off{display:none}
+
+  .scene img{display:block;position:absolute;top:0;left:0;width:100%;height:100%}
+  .scene img.layer{object-fit:cover}
+
+  .scene img.night{opacity:0;transition:opacity 2.6s ease}
+  .scene img.night.on{opacity:1}
+
+  /* the monitor panel: his desktop, clipped to the screen in the photo */
+  .screen{
+    position:absolute;overflow:hidden;
+    opacity:0;transition:opacity .9s ease .35s;
+  }
+  .screen.on{opacity:1}
+  .screen::after{content:'';position:absolute;inset:0;pointer-events:none;
+    box-shadow:inset 0 0 9px 5px rgba(0,0,0,.8)}
+  .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
+
+  /* the chair: its own layer, cut out of the photo, dragged like a real chair */
+  .chairbox{
+    position:absolute;aspect-ratio:1/1;
+    pointer-events:none;will-change:transform;
+    transform-origin:51% 89%;
+    z-index:2;
+  }
+  .chairbox img{position:absolute;inset:0;width:100%;height:100%;
+    pointer-events:none;-webkit-user-drag:none;
+    filter:brightness(.94) contrast(1.07) saturate(.95)}
+  .chairbox img.cbase{clip-path:inset(74% 0 0 0);transform-origin:51% 89%;will-change:transform}
+  .chairbox img.cnight{opacity:0;transition:opacity 2.6s ease}
+  body.nightmode .chairbox img.cnight{opacity:1}
+  body.nightmode .chairbox img.cday{opacity:0}
+  .chairbox .cshadow{
+    position:absolute;left:17%;top:86.5%;width:66%;height:9.5%;
+    border-radius:50%;
+    background:radial-gradient(closest-side, rgba(0,0,0,.95), rgba(0,0,0,.72) 34%, rgba(0,0,0,.28) 64%, rgba(0,0,0,0) 100%);
+    filter:blur(3px);opacity:.8;will-change:transform,opacity;
+  }
+  .chairbox .cgrab{
+    position:absolute;inset:0;pointer-events:auto;cursor:grab;touch-action:none;
+    background:none;border:0;padding:0;
+  }
+  .chairbox.dragging .cgrab{cursor:grabbing}
+
+  .screen.night{display:none}
+  body.nightmode .screen.night{display:block}
+  body.nightmode .screen.day{display:none}
+
+  /* tap target over the monitor */
+  .hit{position:absolute;background:none;border:0;padding:0;cursor:pointer;border-radius:6px}
+  .hit:focus-visible{outline:2px solid rgba(158,196,190,.55);outline-offset:4px}
+
+  /* wide (landscape) room */
+  #sw .screen{
+    left:40.521%;top:31.721%;width:17.105%;height:15.516%;
+  }
+  #sw .screen.night{
+    left:40.820%;top:31.509%;width:16.985%;height:15.356%;
+  }
+  #sw .chairbox{left:31.29%;top:39.70%;width:32.78%}
+  #sw .hit{left:39.5%;top:30.5%;width:19.5%;height:18%}
+
+  /* tall (portrait) room */
+  #st .screen{
+    left:34.697%;top:41.896%;width:28.480%;height:6.968%;
+  }
+  #st .screen.night{
+    left:36.398%;top:41.627%;width:25.292%;height:7.177%;
+  }
+  #st .chairbox{left:16.17%;top:48.40%;width:71.60%}
+  #st .hit{left:33%;top:40.3%;width:33%;height:11%}
+
+  #back{
+    position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));
+    transform:translateX(-50%) translateY(10px);
+    width:48px;height:48px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,14,16,.42);
+    -webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+    color:rgba(255,255,255,.82);
+    display:grid;place-items:center;cursor:pointer;
+    opacity:0;pointer-events:none;z-index:4;
+    transition:opacity 600ms ease, transform 600ms ease, background 200ms ease;
+  }
+  #back.on{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0)}
+  #back:active{background:rgba(12,14,16,.66)}
+  #back svg{display:block}
+
+  #vig{
+    position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;
+    transition:opacity 2400ms ease;
+    background:
+      radial-gradient(120% 88% at 50% 50%, rgba(0,0,0,0) 40%, rgba(0,0,0,.42) 74%, rgba(0,0,0,.78) 100%),
+      linear-gradient(to bottom, rgba(0,0,0,0) 52%, rgba(0,0,0,.55) 78%, rgba(0,0,0,.92) 100%);
+  }
+  #vig.on{opacity:1}
+
+  #veil{position:fixed;inset:0;background:var(--ink);pointer-events:none;transition:opacity 1.6s ease;z-index:5}
+  #veil.off{opacity:0}
+
+  #simdot{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;
+    border:1.5px solid rgba(255,255,255,.85);background:rgba(255,255,255,.22);
+    z-index:9;pointer-events:none;display:none}
+
+  @media (prefers-reduced-motion:reduce){
+    :root{--zoom-ms:600ms;--zoomout-ms:600ms}
+    .scene img.night,.screen,#veil{transition:none}
+  }
+</style>
+<style>.screen{background:none!important}.screen::after{display:none!important}</style>
+</head>
+<body>
+<div id="stage">
+  <div class="scene" id="sw" data-ar="1.7770" data-minvis="0.46" data-cmin="-0.115" data-cmax="0.095">
+    <img class="layer day" data-src="room-day.jpg" alt="" draggable="false">
+    <img class="layer night" data-src="room-night.jpg" alt="" draggable="false">
+    <div class="screen day"></div>
+    <div class="screen night"></div>
+    <div class="chairbox">
+      <div class="cshadow"></div>
+      <img class="cday" data-src="chair-d.png" alt="" draggable="false">
+      <img class="cnight" data-src="chair-n.png" alt="" draggable="false">
+      <img class="cday cbase" data-src="chair-d.png" alt="" draggable="false">
+      <img class="cnight cbase" data-src="chair-n.png" alt="" draggable="false">
+      <button class="cgrab" aria-label="Move the chair"></button>
+    </div>
+    <button class="hit" aria-label="Look at the screen"></button>
+  </div>
+
+  <div class="scene off" id="st" data-ar="0.5628" data-minvis="0.70" data-cmin="-0.075" data-cmax="0.055">
+    <img class="layer day" data-src="room-p-day.jpg" alt="" draggable="false">
+    <img class="layer night" data-src="room-p-night.jpg" alt="" draggable="false">
+    <div class="screen day"></div>
+    <div class="screen night"></div>
+    <div class="chairbox">
+      <div class="cshadow"></div>
+      <img class="cday" data-src="chair-pd.png" alt="" draggable="false">
+      <img class="cnight" data-src="chair-pn.png" alt="" draggable="false">
+      <img class="cday cbase" data-src="chair-pd.png" alt="" draggable="false">
+      <img class="cnight cbase" data-src="chair-pn.png" alt="" draggable="false">
+      <button class="cgrab" aria-label="Move the chair"></button>
+    </div>
+    <button class="hit" aria-label="Look at the screen"></button>
+  </div>
+</div>
+<button id="back" aria-label="Back to the room">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+</button>
+<div id="vig"></div>
+<div id="veil"></div>
+<div id="simdot"></div>
+
+<script>
+(function(){
+  var stage = document.getElementById('stage');
+  var vig = document.getElementById('vig');
+  var back = document.getElementById('back');
+  var backTimer = null;
+  var veil = document.getElementById('veil');
+  var wide = document.getElementById('sw');
+  var tall = document.getElementById('st');
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var Q = new URLSearchParams(location.search);
+  var SIM = Q.has('sim') || Q.has('simrun');
+
+  var scene = null, screenEl = null, dayEl = null, nightEl = null;
+  var AR = 1.7770, minVis = 0.46;
+  var zoomed = false;
+  var scaleK = 1;
+  var PX = {x:0, y:0, tx:0, ty:0, on:false};   // camera parallax state
+
+  // ---- chair state: weight, inertia, no rubber-band ----
+  var CH = {box:null, base:null, sh:null, grab:null,
+            x:0, v:0, tx:0, min:0, max:0, rot:0, rv:0, roll:0,
+            drag:false, pid:null, sx:0, stx:0};
+  var sim = null;
+
+  function load(sc){
+    [].forEach.call(sc.querySelectorAll('img[data-src]'), function(im){
+      if(!im.getAttribute('src')) im.setAttribute('src', im.getAttribute('data-src'));
+    });
+  }
+
+  function pick(){
+    var wantTall = window.innerHeight > window.innerWidth * 1.05;
+    var next = wantTall ? tall : wide;
+    if(next === scene) return;
+    wide.classList.toggle('off', next !== wide);
+    tall.classList.toggle('off', next !== tall);
+    scene = next;
+    screenEl = scene.querySelector('.screen');
+    var imgs = scene.querySelectorAll('img.layer');
+    dayEl = imgs[0]; nightEl = imgs[1];
+    AR = parseFloat(scene.getAttribute('data-ar'));
+    minVis = parseFloat(scene.getAttribute('data-minvis'));
+    zoomed = false;
+    scaleK = 1;
+    scene.classList.remove('zooming');
+    scene.classList.remove('zoomout');
+    scene.style.transform = 'translate3d(0,0,0) scale(1)';
+    vig.classList.remove('on');
+    clearTimeout(backTimer);
+    back.classList.remove('on');
+    chairSetup();
+    load(scene);
+    fit();
+  }
+
+  function chairSetup(){
+    var box = scene.querySelector('.chairbox');
+    CH.box = box;
+    CH.base = box.querySelector('.cbase');
+    CH.sh = box.querySelector('.cshadow');
+    CH.grab = box.querySelector('.cgrab');
+    maskFor(box.querySelector('img.cday'));
+    CH.x = CH.tx = 0;
+    bindChair();
+  }
+
+  // the chair PNG is mostly empty air: only the pixels that belong to the chair may be grabbed
+  var maskCache = {}, mask = null, maskW = 0, maskH = 0;
+  function maskFor(img){
+    mask = null; maskW = maskH = 0;
+    if(!img) return;
+    var src = img.getAttribute('src') || img.getAttribute('data-src') || '';
+    if(!src) return;
+    if(maskCache[src]){ mask = maskCache[src].a; maskW = maskCache[src].w; maskH = maskCache[src].h; return; }
+    function build(){
+      try{
+        var MW = 240, MH = 240;
+        var c = document.createElement('canvas'); c.width = MW; c.height = MH;
+        var x = c.getContext('2d');
+        x.clearRect(0,0,MW,MH);
+        x.drawImage(img, 0, 0, MW, MH);
+        var d = x.getImageData(0,0,MW,MH).data;
+        var a = new Uint8Array(MW*MH);
+        for(var i=0, j=3; i<a.length; i++, j+=4) a[i] = d[j];
+        maskCache[src] = {a:a, w:MW, h:MH};
+        if(CH.box && CH.box.querySelector('img.cday') === img){ mask = a; maskW = MW; maskH = MH; }
+      }catch(err){}
+    }
+    if(img.complete && img.naturalWidth) build();
+    else img.addEventListener('load', build, {once:true});
+  }
+  function onChair(cx, cy){
+    if(!mask) return true;                     // mask not ready: keep the old behaviour
+    var r = CH.box.getBoundingClientRect();
+    if(!r.width || !r.height) return true;
+    var u = (cx - r.left)/r.width, v = (cy - r.top)/r.height;
+    if(u < 0 || u > 1 || v < 0 || v > 1) return false;
+    var mx = Math.round(u*(maskW-1)), my = Math.round(v*(maskH-1));
+    if(mask[my*maskW+mx] > 40) return true;
+    for(var dy=-1; dy<=1; dy++){               // one pixel of slack, so the edge still grabs
+      for(var dx=-1; dx<=1; dx++){
+        var nx = mx+dx, ny = my+dy;
+        if(nx<0 || ny<0 || nx>=maskW || ny>=maskH) continue;
+        if(mask[ny*maskW+nx] > 96) return true;
+      }
+    }
+    return false;
+  }
+
+  function bindChair(){
+    var g = CH.grab;
+    if(!g || g.dataset.bound) return;
+    g.dataset.bound = '1';
+    g.addEventListener('pointerdown', function(e){
+      if(e.button && e.button !== 0) return;
+      if(!onChair(e.clientX, e.clientY)) return;   // pressed the air beside the chair, not the chair
+      CH.drag = true; CH.pid = e.pointerId;
+      CH.sx = e.clientX; CH.stx = CH.tx;
+      CH.box.classList.add('dragging');
+      schedule();
+      try{ g.setPointerCapture(e.pointerId); }catch(err){}
+      e.preventDefault(); e.stopPropagation();
+    });
+    g.addEventListener('pointermove', function(e){
+      if(!CH.drag || e.pointerId !== CH.pid) return;
+      var dx = (e.clientX - CH.sx) / (scaleK || 1);
+      CH.tx = Math.max(CH.min, Math.min(CH.max, CH.stx + dx));
+      simDot(e.clientX, e.clientY);
+      schedule();
+      e.preventDefault();
+    });
+    function end(e){
+      if(!CH.drag || (e && e.pointerId !== CH.pid)) return;
+      schedule();
+      CH.drag = false; CH.pid = null;
+      CH.box.classList.remove('dragging');
+      if(e) e.preventDefault();
+    }
+    g.addEventListener('pointerup', end);
+    g.addEventListener('pointercancel', end);
+    g.addEventListener('lostpointercapture', end);
+    // a tap on the chair is not a tap on the screen
+    g.addEventListener('click', function(e){
+      if(onChair(e.clientX, e.clientY)){ e.stopPropagation(); e.preventDefault(); return; }
+      g.style.pointerEvents = 'none';
+      var under = document.elementFromPoint(e.clientX, e.clientY);
+      g.style.pointerEvents = '';
+      if(under && under.closest && under.closest('.hit')) under.click();
+    });
+  }
+
+  function simDot(x,y){
+    var d = document.getElementById('simdot');
+    if(!d || !Q.has('dot')) return;
+    d.style.display = 'block';
+    d.style.left = x+'px'; d.style.top = y+'px';
+  }
+
+  // one physics step. weight = spring while dragging, inertia after release
+  function chairStep(dt){
+    var k = CH.drag ? 78 : 0;
+    var damp = CH.drag ? 14 : 3.6;
+    CH.v += (CH.tx - CH.x) * k * dt;
+    CH.v *= Math.exp(-damp * dt);
+    CH.x += CH.v * dt;
+    if(CH.x < CH.min){ CH.x = CH.min; if(CH.v < 0) CH.v = 0; }
+    if(CH.x > CH.max){ CH.x = CH.max; if(CH.v > 0) CH.v = 0; }
+    if(!CH.drag && Math.abs(CH.v) < 1.2 && Math.abs(CH.tx - CH.x) < 0.3){ CH.v = 0; CH.x = CH.tx; }
+
+    var rt = Math.max(-9, Math.min(9, CH.v * 0.0115));     // turns with the speed and the way it is pulled
+    CH.rv += (rt - CH.rot) * 52 * dt;
+    CH.rv *= Math.exp(-10 * dt);
+    CH.rot += CH.rv * dt;
+
+    CH.roll += CH.v * dt;
+    var sp = Math.min(1, Math.abs(CH.v) / 150);
+    var bob = sp * Math.sin(CH.roll / 24) * 0.9;
+
+    if(CH.box){
+      CH.box.style.transform = 'translate3d('+CH.x.toFixed(2)+'px,'+bob.toFixed(2)+'px,0) rotate('+CH.rot.toFixed(2)+'deg)';
+      if(CH.base) CH.base.style.transform = 'rotate('+(-CH.rot*0.55).toFixed(2)+'deg)';
+      if(CH.sh){
+        CH.sh.style.transform = 'translate3d('+CH.x.toFixed(2)+'px,0,0) scaleX('+(1+Math.min(.20,Math.abs(CH.v)/2400)).toFixed(3)+')';
+        CH.sh.style.opacity = (0.52 - Math.min(.16, Math.abs(CH.v)/3400)).toFixed(3);
+      }
+    }
+  }
+
+  // one frame loop, on demand: it only runs while the chair or the camera is actually moving,
+  // so nothing rewrites a transform (and nothing re-rasterises a layer) while the page is still
+  var lastT = 0, rafId = 0;
+  function chairBusy(){
+    return CH.drag || Math.abs(CH.v) > 0.02 || Math.abs(CH.tx - CH.x) > 0.02 ||
+           Math.abs(CH.rot) > 0.02 || Math.abs(CH.rv) > 0.02;
+  }
+  function parallaxBusy(){
+    return PX.on && (Math.abs(PX.tx - PX.x) > 0.04 || Math.abs(PX.ty - PX.y) > 0.04);
+  }
+  function schedule(){
+    if(!rafId && !window.__frozen) rafId = requestAnimationFrame(loop);
+  }
+  function loop(t){
+    rafId = 0;
+    var dt = lastT ? Math.min(0.05, (t - lastT)/1000) : 0.016;
+    lastT = t;
+    var busy = false;
+
+    if(chairBusy()){ chairStep(dt); busy = true; }
+
+    if(PX.on){
+      if(parallaxBusy()){
+        var f = Math.min(1, dt*16);
+        PX.x += (PX.tx - PX.x) * f;
+        PX.y += (PX.ty - PX.y) * f;
+        busy = true;
+      } else {
+        PX.x = PX.tx; PX.y = PX.ty;
+        PX.on = false;
+        scene.classList.remove('instant');      // hand the transform back to the CSS transition
+      }
+      if(!zoomed) scene.style.transform = 'translate3d('+PX.x.toFixed(2)+'px,'+PX.y.toFixed(2)+'px,0) scale(1)';
+    }
+    if(busy) schedule();
+  }
+
+  // the size of the area the room has to cover: iOS Safari can keep the layout
+  // viewport short after its bars shrink, so take the largest honest reading
+  function viewport(){
+    var vv = window.visualViewport;
+    var vw = Math.max(window.innerWidth || 0, vv ? vv.width : 0);
+    var vh = Math.max(window.innerHeight || 0, vv ? vv.height : 0);
+    var ua = navigator.userAgent || '';
+    var iphone = /iPhone|iPad|iPod/.test(ua) ||
+                 (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+    if(iphone && vh > vw && window.screen){
+      var long = Math.max(window.screen.width || 0, window.screen.height || 0);
+      if(long > vh && long < vh*1.35) vh = long;
+    }
+    return {w:vw, h:vh};
+  }
+
+  function fit(){
+    if(!scene) return;
+    var v = viewport(), vw = v.w, vh = v.h;
+    var w = Math.max(vw, vh*AR), h = w/AR;
+    if(h < vh){ h = vh; w = h*AR; }
+    w *= 1.02; h *= 1.02;                 // hairline overscan: never a sliver of background
+    scene.style.width = w+'px';
+    scene.style.height = h+'px';
+    scene.style.left = ((vw-w)/2)+'px';
+    scene.style.top = ((vh-h)/2)+'px';
+    var sw2 = scene.clientWidth || 1;
+    var mn = parseFloat(scene.getAttribute('data-cmin')) * sw2;
+    var mx = parseFloat(scene.getAttribute('data-cmax')) * sw2;
+    if(Math.abs(mn - CH.min) > 0.5 || Math.abs(mx - CH.max) > 0.5){
+      CH.min = mn; CH.max = mx;
+      CH.x = CH.tx = Math.max(mn, Math.min(mx, CH.x));
+    }
+    if(zoomed && !moving) applyZoom();
+  }
+
+  // camera target: as if you sat down at the desk, the screen filling your view
+  function target(){
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var keep = scene.style.transform;
+    var had = scene.classList.contains('instant');
+    scene.classList.add('instant');
+    scene.style.transform = 'none';
+    var vis = scene.querySelector('.screen.night');
+    if(!vis || getComputedStyle(vis).display === 'none') vis = scene.querySelector('.screen.day') || screenEl;
+    var r = vis.getBoundingClientRect();
+    var sw = r.width, sh = r.height;
+    var cx = (r.left + r.width/2)  - scene.offsetLeft;
+    var cy = (r.top  + r.height/2) - scene.offsetTop;
+    scene.style.transform = keep;
+    if(!had) scene.classList.remove('instant');
+    var kH = (0.58*vh)/sh;
+    var kFit = Math.min((vw*0.90)/sw, (vh*0.86)/sh);
+    var k = Math.max(Math.min(kH, kFit), 1.5);
+    return {k:k, tx: vw/2 - scene.offsetLeft - k*cx, ty: vh/2 - scene.offsetTop - k*cy};
+  }
+
+  function applyZoom(){
+    var t = target();
+    scaleK = t.k;
+    scene.classList.add('zooming');
+    scene.style.transform = 'translate3d('+t.tx+'px,'+t.ty+'px,0) scale('+t.k+')';
+  }
+
+  // a tap while the camera is travelling must not restart or rewind the move
+  var moving = false, moveTimer = null;
+  function zoomDuration(){
+    var v = getComputedStyle(document.documentElement).getPropertyValue('--zoom-ms');
+    var n = parseFloat(v) || 3400;
+    return /ms/.test(v) ? n : n*1000;
+  }
+  function setMoving(){
+    moving = true;
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(function(){ moving = false; }, zoomDuration() + 150);
+  }
+
+  function zoomIn(){
+    if(zoomed || moving) return;
+    zoomed = true;
+    PX.on = false; PX.x = PX.y = PX.tx = PX.ty = 0;
+    scene.classList.remove('instant');
+    scene.classList.remove('zoomout');
+    setMoving();
+    vig.classList.add('on');
+    applyZoom();
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function(){ back.classList.add('on'); }, reduce ? 400 : 2600);
+  }
+
+  function zoomOut(){
+    if(!zoomed || moving) return;
+    zoomed = false;
+    scaleK = 1;
+    PX.on = false; PX.x = PX.y = PX.tx = PX.ty = 0;
+    scene.classList.remove('instant');
+    setMoving();
+    vig.classList.remove('on');
+    clearTimeout(backTimer);
+    back.classList.remove('on');
+    scene.classList.remove('zooming');
+    scene.classList.add('zoomout');
+    scene.style.transform = 'translate3d(0,0,0) scale(1)';
+  }
+
+  stage.addEventListener('click', function(e){
+    if(!e.target.closest('.hit')) return;
+    e.preventDefault();
+    zoomed ? zoomOut() : zoomIn();
+  });
+
+  back.addEventListener('click', function(e){
+    e.preventDefault();
+    e.stopPropagation();
+    zoomOut();
+  });
+
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') zoomOut();
+  });
+
+  // mouse parallax: the pointer only sets a target; the frame loop eases the scene to it.
+  // writing the transform straight from pointermove fought the 700ms CSS transition on .scene
+  // (every move restarted it), which is what made the room tremble under the cursor.
+  window.addEventListener('pointermove', function(e){
+    if(zoomed || moving || reduce || CH.drag || e.pointerType === 'touch') return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    PX.tx = ((e.clientX/vw) - .5) * -14;
+    PX.ty = ((e.clientY/vh) - .5) * -9;
+    if(!PX.on){ PX.on = true; scene.classList.add('instant'); }
+    schedule();
+  }, {passive:true});
+
+  // day or night by Cairo time
+  function cairoHour(){
+    try{
+      var s = new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hour12:false}).format(new Date());
+      return parseInt(s,10) % 24;
+    }catch(e){
+      var d = new Date();
+      return (d.getHours() - (d.getTimezoneOffset()/60) + 2 + 24) % 24;
+    }
+  }
+  function setTimeOfDay(force){
+    var isDay = force === true ? true : force === false ? false : (function(){ var h = cairoHour(); return (h >= 6 && h < 18); })();
+    [].forEach.call(document.querySelectorAll('img.night'), function(n){
+      n.classList.toggle('on', !isDay);
+    });
+    document.body.classList.toggle('nightmode', !isDay);
+  }
+
+  function refit(){ pick(); fit(); }
+  window.addEventListener('resize', refit);
+  window.addEventListener('orientationchange', function(){ setTimeout(refit, 150); setTimeout(refit, 600); });
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', refit);
+    window.visualViewport.addEventListener('scroll', refit);
+  }
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden){ refit(); schedule(); } });
+  window.addEventListener('touchstart', function(){ setTimeout(refit, 220); }, {passive:true});
+  [0,120,350,800,1600,3000,6000].forEach(function(ms){ setTimeout(refit, ms); });
+
+  if(SIM){ veil.classList.add('off'); veil.style.display='none';
+    [].forEach.call(document.querySelectorAll('.chairbox img,.layer,.screen'),function(el){el.style.transition='none';}); }
+  pick();
+  setTimeOfDay(Q.has('night') ? false : Q.has('day') ? true : undefined);
+  if(!SIM) setInterval(function(){ setTimeOfDay(); }, 60000);
+
+  function reveal(){
+    [].forEach.call(document.querySelectorAll('.screen'), function(s){ s.classList.add('on'); });
+    veil.classList.add('off');
+  }
+  var pending = 2;
+  function done(){ if(--pending <= 0) reveal(); }
+  function watch(){
+    pending = 2;
+    [dayEl, nightEl].forEach(function(im){
+      if(!im) { done(); return; }
+      if(im.complete) done();
+      else { im.addEventListener('load', done); im.addEventListener('error', done); }
+    });
+  }
+  watch();
+  setTimeout(reveal, 2500);
+  schedule();
+
+  // ---- deterministic motion preview: ?sim=<ms> replays a scripted drag ----
+  if(SIM){
+    var T = parseFloat(Q.get('sim') || Q.get('simrun') || '0') / 1000;
+    var box = scene.querySelector('.chairbox');
+    var w = scene.clientWidth || 1;
+    var step = 1/120, t = 0;
+    // the scripted pointer: grab, pull right, hold, pull left faster, let go, coast
+    function scriptedTarget(tt){
+      var D = 0.085 * w;                      // how far he pulls
+      if(tt < 0.25) return 0;                 // at rest, in front of the desk
+      if(tt < 0.85){                          // pull right, ease in and out
+        var p = (tt-0.25)/0.60;
+        return D*(p<0.5 ? 2*p*p : 1-Math.pow(-2*p+2,2)/2);
+      }
+      if(tt < 0.95) return D;                 // held
+      if(tt < 1.45){                          // push back left, quicker
+        var q = (tt-0.95)/0.50;
+        return D - D*1.9*(q<0.5 ? 2*q*q : 1-Math.pow(-2*q+2,2)/2);
+      }
+      return -D*0.9;
+    }
+    function dragging(tt){ return (tt>=0.25 && tt<0.85) || (tt>=0.95 && tt<1.45); }
+    while(t < T){
+      CH.drag = dragging(t);
+      if(CH.drag) CH.tx = Math.max(CH.min, Math.min(CH.max, scriptedTarget(t)));
+      chairStep(step);
+      t += step;
+    }
+    if(Q.has('dot')){
+      var gb = box.getBoundingClientRect();
+      simDot(gb.left + gb.width*0.5, gb.top + gb.height*0.62);
+    }
+    // freeze the loop so the frame is stable for the screenshot
+    window.__frozen = true;
+    if(Q.has('mx')){
+      window.__frozen = false; rafId = 0;
+      window.dispatchEvent(new PointerEvent('pointermove',{clientX:window.innerWidth*parseFloat(Q.get('mx')),clientY:window.innerHeight*parseFloat(Q.get('my')||'0.5'),pointerType:'mouse',bubbles:true}));
+      setTimeout(function(){ document.title='T['+scene.style.transform+']C['+scene.className+']'; }, 1200);
+    }
+  }
+})();
+</script>
+</body>
+</html>
