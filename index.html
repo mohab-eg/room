@@ -151,6 +151,31 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
   }
 </style>
 <style>.screen{background:none!important}.screen::after{display:none!important}</style>
+<style>
+  /* desk drawers: the photo's own drawer face, lifted out of its slot */
+  .drawers{position:absolute;inset:0;z-index:3;pointer-events:none}
+  .dunit{position:absolute;pointer-events:none}
+  .dcav{position:absolute;inset:0;opacity:0;transition:opacity .5s ease .2s;
+        background:linear-gradient(180deg,rgba(255,172,102,.17) 0%,rgba(120,72,32,.10) 9%,
+                   #0b0805 26%,#000 62%,#000 100%);
+        box-shadow:inset 14px 0 18px -10px #000, inset -14px 0 18px -10px #000,
+                   inset 0 1px 0 rgba(255,190,130,.20)}
+  .dunit.open .dcav{opacity:1}
+  .dface{position:absolute;inset:0;background-repeat:no-repeat;transform-origin:50% 100%;
+         transition:transform 1.05s cubic-bezier(.2,.7,.25,1) .25s;pointer-events:auto;cursor:pointer;
+         -webkit-tap-highlight-color:transparent}
+  .dunit.open .dface{transform:translate3d(0,64%,0) scale(1.02,1.06);
+         filter:brightness(1.16) contrast(1.04);
+         box-shadow:inset 0 1.5px 0 rgba(255,196,142,.22),
+                    0 -4px 8px rgba(0,0,0,.7), 0 10px 18px rgba(0,0,0,.85),
+                    -6px 0 10px rgba(0,0,0,.5), 6px 0 10px rgba(0,0,0,.5)}
+  .dnight{position:absolute;inset:0;background-repeat:no-repeat;opacity:0;transition:opacity 2.6s ease}
+  body.nightmode .dnight{opacity:1}
+  .dshade{position:absolute;left:-5%;right:-5%;top:158%;height:42%;opacity:0;pointer-events:none;
+          transition:opacity .5s ease .45s;
+          background:radial-gradient(62% 100% at 50% 0%,rgba(0,0,0,.80),rgba(0,0,0,0) 76%)}
+  .dunit.open .dshade{opacity:1}
+</style>
 </head>
 <body>
 <div id="stage">
@@ -588,7 +613,9 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
     w *= 1.02; h *= 1.02;                 // hairline overscan: never a sliver of background
     scene.style.width = w+'px';
     scene.style.height = h+'px';
-    scene.style.left = ((vw-w)/2)+'px';
+    var lf = (vw-w)/2;
+    if(scene === tall){ var need = 26 - (152/1882)*w; if(lf < need) lf = need; }
+    scene.style.left = lf+'px';
     scene.style.top = ((vh-h)/2)+'px';
     var sw2 = scene.clientWidth || 1;
     var mn = parseFloat(scene.getAttribute('data-cmin')) * sw2;
@@ -795,6 +822,120 @@ if (new URLSearchParams(location.search).get('room') === '3d') location.replace(
       setTimeout(function(){ document.title='T['+scene.style.transform+']C['+scene.className+']'; }, 1200);
     }
   }
+// ---------------- desk drawers: tap a drawer face, it slides out and the camera goes in ----------------
+  var DRW = {
+    sw: {iw:3344, ih:1882, list:[
+      {x0:738,  x1:1050, bands:[[1155,1258],[1260,1383],[1385,1552]]},
+      {x0:2270, x1:2588, bands:[[1155,1258],[1260,1383],[1385,1552]]}
+    ]},
+    st: {iw:1882, ih:3344, list:[
+      {x0:152, x1:598, bands:[[1938,2062],[2064,2208],[2210,2400]]}
+    ]}
+  };
+  var DRS = {cfg:null, units:[], faces:[], cavs:[], open:-1, zoomed:false};
+
+  function drawerBuild(){
+    var old = scene.querySelector('.drawers');
+    if(old) old.remove();
+    DRS.units = []; DRS.faces = []; DRS.cavs = []; DRS.open = -1; DRS.zoomed = false;
+    var cfg = DRW[scene.id];
+    DRS.cfg = cfg || null;
+    if(!cfg) return;
+    var dayImg = scene.querySelector('img.layer.day');
+    var nightImg = scene.querySelector('img.layer.night');
+    var daySrc = (dayImg && (dayImg.getAttribute('src') || dayImg.getAttribute('data-src'))) || '';
+    var nightSrc = (nightImg && (nightImg.getAttribute('src') || nightImg.getAttribute('data-src'))) || daySrc;
+    var wrap = document.createElement('div');
+    wrap.className = 'drawers';
+    for(var pi = 0; pi < cfg.list.length; pi++){
+      var p = cfg.list[pi];
+      for(var bi = 0; bi < p.bands.length; bi++){
+        var b = p.bands[bi], w = p.x1-p.x0, h = b[1]-b[0];
+        var u = document.createElement('div');
+        u.className = 'dunit';
+        u.style.left = (p.x0/cfg.iw*100)+'%';
+        u.style.top = (b[0]/cfg.ih*100)+'%';
+        u.style.width = (w/cfg.iw*100)+'%';
+        u.style.height = (h/cfg.ih*100)+'%';
+        var cav = document.createElement('div'); cav.className = 'dcav';
+        var face = document.createElement('div'); face.className = 'dface';
+        face.style.backgroundImage = 'url("'+daySrc+'")';
+        face.style.backgroundSize = (cfg.iw/w*100)+'% '+(cfg.ih/h*100)+'%';
+        face.style.backgroundPosition = (p.x0/(cfg.iw-w)*100)+'% '+(b[0]/(cfg.ih-h)*100)+'%';
+        var nf = document.createElement('div'); nf.className = 'dnight';
+        nf.style.backgroundImage = 'url("'+nightSrc+'")';
+        nf.style.backgroundSize = face.style.backgroundSize;
+        nf.style.backgroundPosition = face.style.backgroundPosition;
+        face.appendChild(nf);
+        var sh = document.createElement('div'); sh.className = 'dshade';
+        u.appendChild(cav); u.appendChild(face); u.appendChild(sh);
+        u.setAttribute('data-i', DRS.units.length);
+        u.addEventListener('click', drawerTap);
+        wrap.appendChild(u);
+        DRS.units.push(u); DRS.faces.push(face); DRS.cavs.push(cav);
+      }
+    }
+    scene.appendChild(wrap);   // above the chair layer: the pedestals are clear of the chair
+  }
+
+  function drawerCloseAll(){
+    for(var i = 0; i < DRS.units.length; i++) DRS.units[i].classList.remove('open');
+    DRS.open = -1;
+  }
+
+  function drawerTap(e){
+    var u = e.currentTarget;
+    var i = +u.getAttribute('data-i');
+    e.preventDefault();
+    e.stopPropagation();
+    if(DRS.open === i){ drawerCloseAll(); if(DRS.zoomed){ DRS.zoomed = false; zoomOut(); } return; }
+    drawerCloseAll();
+    u.classList.add('open');
+    DRS.open = i;
+    DRS.zoomed = true;
+    drawerZoom(i);
+  }
+
+  function drawerZoom(i){
+    var cfg = DRS.cfg; if(!cfg) return;
+    var n = 0, p = null, b = null;
+    for(var pi = 0; pi < cfg.list.length && !b; pi++){
+      for(var bi = 0; bi < cfg.list[pi].bands.length; bi++){
+        if(n === i){ p = cfg.list[pi]; b = p.bands[bi]; break; }
+        n++;
+      }
+    }
+    if(!b) return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var sw = scene.clientWidth, sh = scene.clientHeight;
+    var pedW = (p.x1-p.x0)/cfg.iw*sw;
+    var bandH = (b[1]-b[0])/cfg.ih*sh;
+    var cx = (p.x0+p.x1)/2/cfg.iw*sw;
+    var cy = ((b[0]+b[1])/2)/cfg.ih*sh + 0.17*bandH;      // the drawer sits lower once it is out
+    var k = Math.min(3.0, (0.86*vw)/pedW);
+    if(k < 1.6) k = 1.6;
+    var tx = vw/2 - scene.offsetLeft - k*cx;
+    var ty = vh*0.52 - scene.offsetTop - k*cy;
+    zoomed = true;
+    PX.on = false;
+    scene.classList.remove('instant');
+    scene.classList.remove('zoomout');
+    setMoving();
+    scene.classList.add('zooming');
+    vig.classList.add('on');
+    scene.style.transform = 'translate3d('+tx.toFixed(2)+'px,'+ty.toFixed(2)+'px,0) scale('+k.toFixed(3)+')';
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function(){ back.classList.add('on'); }, reduce ? 400 : 2200);
+  }
+
+  (function(){
+    var b = document.getElementById('back');
+    if(b) b.addEventListener('click', function(){ drawerCloseAll(); DRS.zoomed = false; });
+    var mo = new MutationObserver(function(){ if(scene && !scene.querySelector('.drawers')) drawerBuild(); });
+    mo.observe(wide, {attributes:true, attributeFilter:['class']});
+    mo.observe(tall, {attributes:true, attributeFilter:['class']});
+    setTimeout(drawerBuild, 60);
+  })();
 })();
 </script>
 </body>
