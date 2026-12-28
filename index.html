@@ -34,8 +34,6 @@ const SHOT = params.has('shot');
    filling the rest of the screen, so nothing of the room is cut and nothing is
    squashed. */
 const FIT = ['band','mid','tall'].includes(params.get('fit')) ? params.get('fit') : 'crop';
-// 'mid' keeps the full photo height and trims only the outer edges of the sides
-const BAND_ASPECT = FIT === 'mid' ? 1.35 : REF_ASPECT;
 /* PHONE FIX. The room is authored for the photo's own 16:9 frame: every surface is
    skinned by projecting the photo through the reference camera below. So the
    reference frame stays FIXED at 1600x900 and the screen shows a CROP of it.
@@ -44,6 +42,8 @@ const BAND_ASPECT = FIT === 'mid' ? 1.35 : REF_ASPECT;
    0.46 aspect: the monitor went portrait, the chair stretched, the desk narrowed.
    Now the phone crops the centre of the approved frame and nothing is warped. */
 const REF_W = 1600, REF_H = 900, REF_ASPECT = REF_W / REF_H;
+// 'mid' keeps the full photo height and trims only the outer edges of the sides
+const BAND_ASPECT = FIT === 'mid' ? 1.35 : REF_ASPECT;
 let VW = SHOT ? (parseInt(params.get('sw')) || 1600) : innerWidth;
 let VH = SHOT ? (parseInt(params.get('sh')) || 900) : innerHeight;
 const W = VW, H = VH;
