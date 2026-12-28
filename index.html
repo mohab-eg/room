@@ -33,7 +33,9 @@ const SHOT = params.has('shot');
    'band': the whole frame at the screen's full width, with the room's own light
    filling the rest of the screen, so nothing of the room is cut and nothing is
    squashed. */
-const FIT = ['band','tall'].includes(params.get('fit')) ? params.get('fit') : 'crop';
+const FIT = ['band','mid','tall'].includes(params.get('fit')) ? params.get('fit') : 'crop';
+// 'mid' keeps the full photo height and trims only the outer edges of the sides
+const BAND_ASPECT = FIT === 'mid' ? 1.35 : REF_ASPECT;
 /* PHONE FIX. The room is authored for the photo's own 16:9 frame: every surface is
    skinned by projecting the photo through the reference camera below. So the
    reference frame stays FIXED at 1600x900 and the screen shows a CROP of it.
@@ -49,10 +51,10 @@ const W = VW, H = VH;
 let cropW = REF_W, cropH = REF_H, cropX = 0, cropY = 0;
 // in band mode the canvas is the 16:9 band itself, centred in the screen
 let bandH = 0, bandY = 0;
-const bandOn = () => FIT === 'band' && VW / VH < REF_ASPECT;   // only where the screen is taller than 16:9
+const bandOn = () => (FIT === 'band' || FIT === 'mid') && VW / VH < BAND_ASPECT;   // only where the screen is taller than the band
 function layoutBand() {
   if (!bandOn()) { bandH = VH; bandY = 0; return; }
-  bandH = Math.round(VW / REF_ASPECT);
+  bandH = Math.round(VW / BAND_ASPECT);
   bandY = Math.round((VH - bandH) / 2);
 }
 layoutBand();
@@ -104,8 +106,12 @@ const FOV = 40;
 // vertical shift in pixels, equal to what the old 2.86 deg pitch moved the image by
 const VSHIFT = (REF_H / 2) * (0.26 / 5.20) / Math.tan(FOV * Math.PI / 360);
 function layoutCrop() {
-  if (bandOn()) {   // the whole frame, untouched: the band is already 16:9
-    cropW = REF_W; cropH = REF_H; cropX = 0; cropY = VSHIFT;
+  if (bandOn()) {
+    if (FIT === 'mid') {   // full height, the sides trimmed to the band's aspect
+      cropH = REF_H; cropW = REF_H * BAND_ASPECT; cropX = (REF_W - cropW) / 2; cropY = VSHIFT;
+    } else {               // the whole frame, untouched: the band is already 16:9
+      cropW = REF_W; cropH = REF_H; cropX = 0; cropY = VSHIFT;
+    }
     return;
   }
   const a = VW / VH;
