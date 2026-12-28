@@ -6,7 +6,15 @@
 <title>Room - projected 3D</title>
 <style>
   html,body{margin:0;height:100%;background:#08070a;overflow:hidden}
-  canvas{display:block}
+  /* band fit: the whole 16:9 room at the phone's full width, and the room's own
+     light, blurred and dropped into the dark palette, filling the rest of the
+     screen. No light letterbox bars and nothing stretched. */
+  #backdrop{position:fixed;inset:0;z-index:0;background-size:cover;background-position:center;
+    filter:blur(52px) brightness(.62) saturate(.95);transform:scale(1.25)}
+  #shade{position:fixed;inset:0;z-index:1;pointer-events:none;background:
+    radial-gradient(135% 72% at 50% 48%,rgba(8,7,10,0) 42%,rgba(8,7,10,.40) 76%,rgba(8,7,10,.88) 100%)}
+  .edge{position:fixed;left:0;right:0;height:26px;z-index:3;pointer-events:none;display:none}
+  canvas{display:block;position:absolute;left:0;top:0;z-index:2}
 </style>
 <script type="importmap">
 { "imports": { "three": "./three.module.js" } }
@@ -20,6 +28,12 @@ const params = new URLSearchParams(location.search);
 const FX_ON = !params.has('nofx');
 const NIGHT = params.has('night') || params.has('n');
 const SHOT = params.has('shot');
+/* how the 16:9 frame meets a non-16:9 screen.
+   'crop' (default): the frame fills the screen and the sides are cut off.
+   'band': the whole frame at the screen's full width, with the room's own light
+   filling the rest of the screen, so nothing of the room is cut and nothing is
+   squashed. */
+const FIT = ['band','tall'].includes(params.get('fit')) ? params.get('fit') : 'crop';
 /* PHONE FIX. The room is authored for the photo's own 16:9 frame: every surface is
    skinned by projecting the photo through the reference camera below. So the
    reference frame stays FIXED at 1600x900 and the screen shows a CROP of it.
@@ -33,17 +47,45 @@ let VH = SHOT ? (parseInt(params.get('sh')) || 900) : innerHeight;
 const W = VW, H = VH;
 // the visible window: the largest crop of the reference frame with the screen's aspect
 let cropW = REF_W, cropH = REF_H, cropX = 0, cropY = 0;
+// in band mode the canvas is the 16:9 band itself, centred in the screen
+let bandH = 0, bandY = 0;
+const bandOn = () => FIT === 'band' && VW / VH < REF_ASPECT;   // only where the screen is taller than 16:9
+function layoutBand() {
+  if (!bandOn()) { bandH = VH; bandY = 0; return; }
+  bandH = Math.round(VW / REF_ASPECT);
+  bandY = Math.round((VH - bandH) / 2);
+}
+layoutBand();
 
 /* --------------------------------------------------------------- renderer */
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT });
-renderer.setPixelRatio(SHOT ? 1 : Math.min(devicePixelRatio, 2));
-renderer.setSize(W, H);
+renderer.setPixelRatio(SHOT ? 1 : Math.min(devicePixelRatio, bandOn() ? 3 : 2));
+renderer.setSize(VW, bandOn() ? bandH : VH);
+if (bandOn()) renderer.domElement.style.top = bandY + 'px';
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // ACES filmic curve on every authored surface; the photo keeps its own pixels
 // because every skinned material is created with toneMapped:false
 renderer.toneMapping = params.has('nofx') ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 document.body.appendChild(renderer.domElement);
+
+if (bandOn()) {
+  const bd = document.createElement('div');
+  bd.id = 'backdrop';
+  bd.style.backgroundImage = "url('" + (NIGHT ? 'room-night.jpg' : 'room-day.jpg') + "')";
+  const sh = document.createElement('div'); sh.id = 'shade';
+  const eTop = document.createElement('div'), eBot = document.createElement('div');
+  eTop.className = eBot.className = 'edge';
+  eTop.style.top = bandY + 'px';
+  eTop.style.background = 'linear-gradient(to bottom,rgba(8,7,10,.62),rgba(8,7,10,0))';
+  eBot.style.top = (bandY + bandH - 26) + 'px';
+  eBot.style.background = 'linear-gradient(to top,rgba(8,7,10,.62),rgba(8,7,10,0))';
+  eTop.style.display = eBot.style.display = 'block';
+  document.body.insertBefore(bd, renderer.domElement);
+  document.body.insertBefore(sh, renderer.domElement);
+  document.body.insertBefore(eTop, renderer.domElement);
+  document.body.insertBefore(eBot, renderer.domElement);
+}
 
 const scene = new THREE.Scene();
 // fx handles that the animation loop needs to reach
@@ -62,7 +104,15 @@ const FOV = 40;
 // vertical shift in pixels, equal to what the old 2.86 deg pitch moved the image by
 const VSHIFT = (REF_H / 2) * (0.26 / 5.20) / Math.tan(FOV * Math.PI / 360);
 function layoutCrop() {
+  if (bandOn()) {   // the whole frame, untouched: the band is already 16:9
+    cropW = REF_W; cropH = REF_H; cropX = 0; cropY = VSHIFT;
+    return;
+  }
   const a = VW / VH;
+  if (FIT === 'tall') {   // full photo width, and the real room continues above and below it
+    cropW = REF_W; cropH = REF_W / a; cropX = 0; cropY = VSHIFT;
+    return;
+  }
   if (a > REF_ASPECT) { cropW = REF_W; cropH = REF_W / a; }
   else { cropH = REF_H; cropW = REF_H * a; }
   cropX = (REF_W - cropW) / 2;
@@ -302,6 +352,15 @@ const dark = new THREE.MeshStandardMaterial({ color: 0x1a120d, roughness: 0.82, 
 const darkBody = new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 0.86, metalness: 0 });
 
 let root, drawers = [], deskGroup, chairMesh = null;
+
+// module scope: tick() calls this every frame, so it cannot live inside build()
+function shadeDrawers() {
+  for (const g of drawers) {
+    const travel = Math.abs(g.userData.openZ) || 1;
+    const f = Math.min(1, Math.abs(g.position.z) / travel);
+    if (g.userData.sideMat) g.userData.sideMat.color.setScalar(0.10 + 0.90 * f);
+  }
+}
 
 function build() {
   root = new THREE.Group();
@@ -873,13 +932,6 @@ function build() {
       n++;
     });
   }
-  function shadeDrawers() {
-    for (const g of drawers) {
-      const travel = Math.abs(g.userData.openZ) || 1;
-      const f = Math.min(1, Math.abs(g.position.z) / travel);
-      if (g.userData.sideMat) g.userData.sideMat.color.setScalar(0.10 + 0.90 * f);
-    }
-  }
   if (params.has('nochair') && chairMesh) chairMesh.visible = false;
   if (params.has('cam')) applyCamera(parseFloat(params.get('cam')) || 0);
   if (params.has('open')) {
@@ -1004,7 +1056,14 @@ function tick(now) {
 window.addEventListener('resize', () => {
   if (SHOT) return;
   VW = innerWidth; VH = innerHeight;
-  renderer.setSize(VW, VH);
+  layoutBand();
+  renderer.setSize(VW, bandOn() ? bandH : VH);
+  if (bandOn()) {
+    renderer.domElement.style.top = bandY + 'px';
+    const es = document.querySelectorAll('.edge');
+    if (es[0]) es[0].style.top = bandY + 'px';
+    if (es[1]) es[1].style.top = (bandY + bandH - 26) + 'px';
+  }
   layoutCrop();
   camera.setViewOffset(REF_W, REF_H, cropX, cropY, cropW, cropH);
 });
