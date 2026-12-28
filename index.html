@@ -29,11 +29,13 @@ const FX_ON = !params.has('nofx');
 const NIGHT = params.has('night') || params.has('n');
 const SHOT = params.has('shot');
 /* how the 16:9 frame meets a non-16:9 screen.
-   'crop' (default): the frame fills the screen and the sides are cut off.
+   'mid' (default, what he picked): the photo's full height, only the outer edges of
+   the sides trimmed, with the room's own light filling the rest of a phone screen.
+   'crop': the frame fills the screen and the sides are cut off.
    'band': the whole frame at the screen's full width, with the room's own light
    filling the rest of the screen, so nothing of the room is cut and nothing is
    squashed. */
-const FIT = ['band','mid','tall'].includes(params.get('fit')) ? params.get('fit') : 'crop';
+const FIT = ['crop','band','mid','tall'].includes(params.get('fit')) ? params.get('fit') : 'mid';
 /* PHONE FIX. The room is authored for the photo's own 16:9 frame: every surface is
    skinned by projecting the photo through the reference camera below. So the
    reference frame stays FIXED at 1600x900 and the screen shows a CROP of it.
