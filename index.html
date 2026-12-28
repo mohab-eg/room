@@ -95,7 +95,7 @@ photo.wrapS = photo.wrapT = THREE.ClampToEdgeWrapping;
 // the approved room image itself carries the chair; day-wide.jpg above is the same
 // room without it (and with the wallpaper on the monitor), so the chair is skinned
 // from this one through the same projection camera
-const photoChair = loader.load(NIGHT ? 'room-night.jpg' : 'room-day.jpg', () => {
+const photoChair = loader.load(NIGHT ? 'chair-night.jpg' : 'chair-day.jpg', () => {
   photoChair.colorSpace = THREE.SRGBColorSpace;
   photoChair.needsUpdate = true;
 });
